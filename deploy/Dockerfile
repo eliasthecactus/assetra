@@ -2,7 +2,7 @@
 # Build from the repository root:  docker build -f deploy/Dockerfile -t assetra .
 
 # --- SPA -------------------------------------------------------------------
-FROM --platform=$BUILDPLATFORM node:24-alpine AS spa
+FROM --platform=$BUILDPLATFORM node:26-alpine AS spa
 WORKDIR /src/frontend
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci --no-audit --no-fund
