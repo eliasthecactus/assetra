@@ -1,5 +1,14 @@
 # Assetra
 
+> [!WARNING]
+> **In active development.** Assetra is not production-ready yet: APIs, the data model and migrations may still
+> change without notice. Use it for testing and evaluation only.
+
+> [!NOTE]
+> **AI-assisted development.** AI coding tools were used heavily to write the code, tests and documentation of this
+> project. Everything is reviewed and tested, but read the code with that in mind, especially before relying on it
+> for security decisions.
+
 Self-hosted, modular asset inventory and CMDB for IT and security teams. Assetra knows every asset (devices,
 servers, VMs, domains, certificates, applications, APIs, IPs, information assets), how they depend on each other,
 who owns them and how critical they are. See [`spec.md`](spec.md) for the full specification and
