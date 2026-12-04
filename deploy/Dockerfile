@@ -28,10 +28,14 @@ LABEL org.opencontainers.image.title="Assetra" \
       org.opencontainers.image.licenses="AGPL-3.0-only" \
       org.opencontainers.image.version="${VERSION}"
 
-# postgresql-client: pg_dump / pg_restore for `assetra backup` in PostgreSQL mode
+# postgresql-client: pg_dump / pg_restore for `assetra backup` in PostgreSQL mode.
+# Pending Debian security updates are applied at build time. pip is removed: the app runs from the uv
+# environment in /app/.venv, and pip's vendored libraries (urllib3, msgpack, pkg_resources) only add CVEs.
 RUN apt-get update \
+ && apt-get upgrade -y \
  && apt-get install -y --no-install-recommends postgresql-client \
  && rm -rf /var/lib/apt/lists/* \
+ && python -m pip uninstall -y pip \
  && useradd --uid 10001 --user-group --no-create-home --shell /usr/sbin/nologin assetra \
  && mkdir -p /data && chown assetra:assetra /data
 
