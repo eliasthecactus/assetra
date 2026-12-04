@@ -53,6 +53,8 @@ def check_credentials(
     try:
         secret = totp.decrypt_secret(settings, principal.totp_secret_enc, principal.id)
     except crypto.DecryptionError:
+        # Logs only the principal id (semgrep: logger-credential-disclosure false positive).
+        # nosemgrep
         log.error("TOTP secret of principal %s cannot be decrypted (wrong secret key?)", principal.id)
         return "mfa_secret_unreadable"
     if not totp.verify(secret, code, principal.id):

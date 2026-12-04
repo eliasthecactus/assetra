@@ -85,6 +85,8 @@ class Settings(BaseSettings):
         key = secrets.token_urlsafe(48)
         key_file.write_text(key)
         key_file.chmod(0o600)
+        # Logs the key file path, never the key itself (semgrep: logger-credential-disclosure).
+        # nosemgrep
         log.warning(
             "ASSETRA_SECRET_KEY not set; generated %s. Back this key up separately from the database.",
             key_file,

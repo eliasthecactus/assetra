@@ -108,6 +108,9 @@ async def check_setup_token(session: AsyncSession, token: str) -> bool:
 
 
 def announce_setup_token(base_url: str, token: str) -> None:
+    # Intended (spec section 8): the one-time setup token goes to the container log so the operator
+    # can open the wizard. It is useless once setup completes.
+    # nosemgrep: python.lang.security.audit.logging.logger-credential-leak.python-logger-credential-disclosure
     log.warning(
         "Assetra setup is not complete. Open %s/setup and use this one-time setup token: %s", base_url, token
     )
