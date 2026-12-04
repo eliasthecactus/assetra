@@ -7,8 +7,8 @@ requires-python = ">=3.13"
 license = "AGPL-3.0-only"
 dependencies = [
     "fastapi>=0.115",
-    "uvicorn[standard]>=0.32",
-    "sqlalchemy[asyncio]>=2.0.36",
+    "uvicorn[standard]>=0.55.0",
+    "sqlalchemy[asyncio]>=2.1.9",
     "aiosqlite>=0.20",
     "asyncpg>=0.30",
     "alembic>=1.14",
@@ -45,7 +45,7 @@ dev = [
     "ruff>=0.8",
     "mypy>=1.13",
     "types-PyYAML",
-    "testcontainers[postgres]>=4.8",
+    "testcontainers[postgres]>=4.15.0",
 ]
 
 [build-system]
