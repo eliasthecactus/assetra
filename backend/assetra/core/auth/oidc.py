@@ -295,7 +295,8 @@ async def validate_id_token(
         except ValueError as exc:
             if force:
                 raise OidcError("invalid_id_token", f"malformed token or keys: {exc}") from exc
-    assert token is not None
+    if token is None:
+        raise OidcError("invalid_id_token", "no signing key verified the ID token")
     claims = dict(token.claims)
     registry = jwt.JWTClaimsRegistry(
         leeway=60,

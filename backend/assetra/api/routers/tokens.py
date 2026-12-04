@@ -11,7 +11,7 @@ from assetra.api.schemas.auth import TokenCreate, TokenCreated, TokenList
 from assetra.core import events
 from assetra.core.auth import audit, tokens
 from assetra.core.db import utcnow
-from assetra.core.errors import NotFound, ValidationFailed
+from assetra.core.errors import Forbidden, NotFound, ValidationFailed
 from assetra.core.models import ApiToken, Principal
 from assetra.core.rbac import CORE_PERMISSIONS, AuthContext
 from assetra.core.runtime import Runtime
@@ -37,7 +37,8 @@ def token_out(row: ApiToken) -> dict[str, Any]:
 
 @router.get("", response_model=TokenList, operation_id="tokens_list")
 async def tokens_list(ctx: TokenCtx, db: Session) -> dict[str, Any]:
-    assert ctx.principal_id is not None
+    if ctx.principal_id is None:
+        raise Forbidden("personal tokens need a user")
     return {"items": [token_out(t) for t in await tokens.list_for(db, ctx.principal_id)]}
 
 

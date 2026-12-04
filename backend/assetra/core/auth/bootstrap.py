@@ -19,7 +19,7 @@ from assetra.core.rbac import BUILTIN_ROLES
 
 log = logging.getLogger(__name__)
 
-SETUP_TOKEN_PREFIX = "ast_setup_"  # noqa: S105 (not a secret)
+SETUP_TOKEN_PREFIX = "ast_setup_"  # noqa: S105 (not a secret)  # nosec B105
 
 
 async def sync_builtin_roles(session: AsyncSession) -> None:

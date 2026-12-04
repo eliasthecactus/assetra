@@ -26,12 +26,13 @@ jobs:
       - run: pip install -r docs/requirements.txt
       - run: mkdocs build --strict
       - uses: actions/upload-pages-artifact@v3
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && !github.event.repository.private
         with:
           path: site
 
   deploy:
-    if: github.event_name != 'pull_request'
+    # GitHub Pages needs a public repository (or a paid plan); skip instead of failing while private.
+    if: github.event_name != 'pull_request' && !github.event.repository.private
     needs: build
     runs-on: ubuntu-latest
     permissions:

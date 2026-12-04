@@ -16,7 +16,9 @@ import logging
 import os
 import shutil
 import sqlite3
-import subprocess
+
+# pg_dump/pg_restore run with fixed argument lists and no shell
+import subprocess  # nosec B404
 import sys
 import tarfile
 import tempfile
@@ -346,7 +348,8 @@ async def modules_command(settings: Settings, action: str, module_id: str | None
 
     async with runtime(settings) as rt:
         if action in ("enable", "disable"):
-            assert module_id is not None
+            if module_id is None:
+                raise CliError(f"modules {action} needs a module id")
             async with write_session(rt) as s:
                 await set_module_enabled(rt, s, _cli_ctx(), module_id, action == "enable")
         return module_infos(rt, admin=True)
@@ -655,7 +658,8 @@ async def restore(settings: Settings, archive: Path, *, ignore_key_mismatch: boo
             raise CliError("backup database member is invalid")
         dump = Path(tmp) / "database"
         src = tar.extractfile(member)
-        assert src is not None
+        if src is None:
+            raise CliError("backup database member is invalid")
         with dump.open("wb") as fh:
             shutil.copyfileobj(src, fh)
         if kind == "sqlite":
@@ -762,11 +766,13 @@ async def rotate_key(settings: Settings, new_key: str) -> dict[str, Any]:
     async with runtime(settings) as rt, write_session(rt) as s:
         try:
             for p in (await s.scalars(select(Principal).where(Principal.totp_secret_enc.is_not(None)))).all():
-                assert p.totp_secret_enc is not None
+                if p.totp_secret_enc is None:
+                    continue
                 p.totp_secret_enc = crypto.reencrypt(p.totp_secret_enc, old, new, aad=f"totp:{p.id}".encode())
                 counts["totp_secrets"] += 1
             for src in (await s.scalars(select(AuthSource).where(AuthSource.secret_enc.is_not(None)))).all():
-                assert src.secret_enc is not None
+                if src.secret_enc is None:
+                    continue
                 src.secret_enc = crypto.reencrypt(
                     src.secret_enc, old, new, aad=f"auth_source:{src.id}".encode()
                 )

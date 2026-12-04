@@ -15,8 +15,8 @@ SESSION_IDLE = "auth.session_idle_minutes"
 SESSION_ABSOLUTE = "auth.session_absolute_hours"
 BASE_URL = "instance.base_url"
 SETUP_COMPLETED = "setup.completed"
-SETUP_TOKEN_HASH = "setup.token_hash"  # noqa: S105 (not a secret)
-SETUP_TOKEN_ENC = "setup.token_enc"  # noqa: S105 (not a secret)
+SETUP_TOKEN_HASH = "setup.token_hash"  # noqa: S105 (not a secret)  # nosec B105
+SETUP_TOKEN_ENC = "setup.token_enc"  # noqa: S105 (not a secret)  # nosec B105
 SETUP_ADMIN_ID = "setup.admin_id"
 
 LOCAL_LOGIN_VALUES = ("all", "break_glass_only")

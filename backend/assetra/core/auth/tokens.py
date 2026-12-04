@@ -15,7 +15,7 @@ from assetra.core.errors import Forbidden, ValidationFailed
 from assetra.core.models import ApiToken, Principal
 from assetra.core.rbac import ADMIN_WILDCARD, AuthContext
 
-TOKEN_PREFIX = "ast_"  # noqa: S105 (not a secret)
+TOKEN_PREFIX = "ast_"  # noqa: S105 (not a secret)  # nosec B105
 _DISPLAY_PREFIX_LEN = 12  # "ast_" + 8 chars
 _TOUCH_INTERVAL = timedelta(seconds=60)
 

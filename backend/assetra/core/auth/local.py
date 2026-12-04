@@ -41,9 +41,11 @@ def check_credentials(
     settings: Settings, principal: Principal | None, password: str, code: str
 ) -> str | None:
     """None when password and TOTP code are valid, else a reason (for the audit log only)."""
-    if not passwords.verify_password(principal.password_hash if principal else None, password):
-        return "bad_password" if principal else "unknown_user"
-    assert principal is not None
+    if principal is None:
+        passwords.verify_password(None, password)  # same work as a real check: no timing oracle
+        return "unknown_user"
+    if not passwords.verify_password(principal.password_hash, password):
+        return "bad_password"
     if not principal.is_active:
         return "inactive"
     if not principal.totp_secret_enc:
@@ -100,8 +102,7 @@ async def login(
         raise TooManyRequests("too many failed logins; try again later", retry_after=retry)
 
     reason = check_credentials(settings, principal, password, code)
-    if reason is None:
-        assert principal is not None
+    if reason is None and principal is not None:
         policy = await store.get(db, store.LOCAL_LOGIN, "all")
         if policy == "break_glass_only" and not principal.is_break_glass:
             reason = "local_login_disabled"
@@ -118,7 +119,8 @@ async def login(
         await events.commit(db)
         raise Unauthorized(GENERIC_FAILURE)
 
-    assert principal is not None
+    if principal is None:
+        raise Unauthorized(GENERIC_FAILURE)
     throttle.login_users.reset(user_key)
     now = utcnow()
     principal.failed_logins = 0
@@ -175,7 +177,8 @@ async def reauthenticate(
         )
         await events.commit(db)
         raise ReauthRequired(GENERIC_FAILURE)
-    assert principal is not None
+    if principal is None:
+        raise ReauthRequired(GENERIC_FAILURE)
     throttle.login_users.reset(user_key)
     principal.failed_logins = 0
     principal.locked_until = None
