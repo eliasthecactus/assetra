@@ -41,7 +41,7 @@
     "jsdom": "^31.0.1",
     "otpauth": "^9.6.0",
     "prettier": "^3.8.1",
-    "typescript": "~5.9.2",
+    "typescript": "~7.0.2",
     "typescript-eslint": "8.59.2",
     "vitest": "^4.0.8"
   },
