@@ -19,3 +19,4 @@ deploy/secrets/
 *.db-shm
 .env
 .DS_Store
+site/

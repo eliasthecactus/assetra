@@ -1,0 +1,81 @@
+# Permissions
+
+This is the complete list of permissions in Assetra 1.0: the 20 core permissions and the three permissions of the
+ISMS module, with their description as returned by `GET /api/v1/meta/permissions` and the built-in roles that hold
+them. Module permissions are only part of the catalog while their module is enabled. For how roles, wildcards and
+scopes work, see [Roles and permissions](../admin/roles-and-permissions.md).
+
+Legend: **V** Viewer, **C** Contributor, **AM** Asset manager, **SO** Security officer, **CISO** CISO, **AU** Auditor,
+**AD** Administrator (holds `*`, so it has every permission).
+
+## Core permissions
+
+| Permission | Description | V | C | AM | SO | CISO | AU | AD |
+|---|---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
+| `assets:read` | Read assets, relations and tags | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `assets:write` | Create and edit assets, relations and tags | | ✓ | ✓ | | | | ✓ |
+| `assets:delete` | Soft-delete and restore assets | | | ✓ | | | | ✓ |
+| `assets:purge` | Permanently purge deleted assets | | | | | | | ✓ |
+| `assets:import` | Import assets from CSV or JSON | | | ✓ | | | | ✓ |
+| `assets:export` | Export assets to CSV or JSON | | | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `assets:bulk` | Bulk create, update and delete | | | ✓ | | | | ✓ |
+| `assets.confidential:read` | Read fields marked confidential | | | | ✓ | ✓ | ✓ | ✓ |
+| `types:read` | Read asset and relation type definitions | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `types:write` | Create and edit types, fields and relation types | | | ✓ | | | | ✓ |
+| `history:read` | Read the change history of all assets | | | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `history.own:read` | Read own changes in the history | | ✓ | | | | | ✓ |
+| `audit:read` | Read the audit log | | | | | | ✓ | ✓ |
+| `audit:export` | Export and verify the audit log | | | | | | ✓ | ✓ |
+| `org:write` | Manage org units and tags | | | ✓ | | | | ✓ |
+| `tokens:manage` | Manage own personal API tokens | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `admin.auth:manage` | Manage auth sources and settings | | | | | | | ✓ |
+| `admin.users:manage` | Manage users, service accounts and role assignments | | | | | | | ✓ |
+| `admin.roles:manage` | Manage roles | | | | | | | ✓ |
+| `admin.modules:manage` | Enable and disable modules | | | | | | | ✓ |
+
+## Module permissions
+
+| Permission | Module | Description | V | C | AM | SO | CISO | AU | AD |
+|---|---|---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
+| `isms:read` | ISMS (`isms`) | Read protection requirements and the ISMS overview | | | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `isms:write` | ISMS (`isms`) | Set protection requirements and overrides | | | | ✓ | ✓ | | ✓ |
+| `isms:approve` | ISMS (`isms`) | Lower the protection requirements of crown jewels | | | | | ✓ | | ✓ |
+
+The other first-party modules (IT assets, Network objects, Internet assets, Applications, Cloud resources) add asset
+and relation types but no permissions. See [Modules](../admin/modules.md).
+
+## What each permission unlocks
+
+| Permission | API endpoints and UI |
+|---|---|
+| `assets:read` | `GET /assets`, `/assets/{id}`, relations, impact, `/search`, `/views`, `/principals`, `/org-units`, `/tags`; the asset list and detail pages. Rows are limited by role scopes. |
+| `assets:write` | `POST /assets`, `PATCH /assets/{id}`, `POST /assets/{id}/relations`, `DELETE /relations/{id}`. Unknown tag names on assets are created automatically. |
+| `assets:delete` | `DELETE /assets/{id}` (soft delete), `POST /assets/{id}/restore`. |
+| `assets:purge` | `DELETE /assets/{id}?purge=true` on a soft-deleted asset; also needs a recent re-authentication. |
+| `assets:import` | `POST /import` (dry run and apply); the **Import** page. |
+| `assets:export` | `GET /export`. |
+| `assets:bulk` | `POST /assets:bulk`; creating shared saved views. |
+| `assets.confidential:read` | Values of confidential fields, filtering on them, writing them. |
+| `types:read` | `GET /types`, `/types/{key}`, `/relation-types`. |
+| `types:write` | Create, change and delete custom types and relation types, add custom fields to module types (type designer). |
+| `history:read` | `GET /assets/{id}/history` with all events (within role scopes). |
+| `history.own:read` | `GET /assets/{id}/history` limited to the caller's own events. |
+| `audit:read` | `GET /admin/audit`; the **Audit log** page. |
+| `audit:export` | `GET /admin/audit/verify`, `GET /admin/audit/export`; **Verify hash chain**, **Export CSV**, **Export JSON**. |
+| `org:write` | Create, change and delete org units and tags; the **Organisation** page. |
+| `tokens:manage` | `GET/POST /tokens`, `DELETE /tokens/{id}`; **Personal API tokens** on the profile page. |
+| `admin.auth:manage` | `/admin/settings`, `/admin/auth-sources`; **Settings** and **Auth sources** pages. |
+| `admin.users:manage` | `/admin/users`, role assignments, MFA reset, `/admin/service-accounts`; **Users** and **Service accounts** pages. |
+| `admin.roles:manage` | `/admin/roles`; **Roles** page. |
+| `admin.modules:manage` | `/admin/modules`; **Modules** page; module selection in the setup wizard. |
+| `isms:read` | `GET /isms/scale`, `/isms/assets/{id}/protection`, `/isms/overview`; **ISMS** menu and **Protection** tab. |
+| `isms:write` | `PUT /isms/assets/{id}/protection`. |
+| `isms:approve` | Lowering any value of a crown jewel (effective protection contains 4). |
+
+All paths are relative to `/api/v1`.
+
+## Wildcards
+
+Roles may contain `*` (every permission, now and in the future) or `<prefix>.*` (every permission whose key starts
+with `<prefix>.`; in 1.0 useful mainly as `admin.*`). Token scopes accept only `*` and exact keys. Details:
+[Wildcards](../admin/roles-and-permissions.md#wildcards).

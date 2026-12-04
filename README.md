@@ -14,6 +14,8 @@ servers, VMs, domains, certificates, applications, APIs, IPs, information assets
 who owns them and how critical they are. See [`spec.md`](spec.md) for the full specification and
 [`docs/api-contract.md`](docs/api-contract.md) for the REST API.
 
+**Documentation:** https://eliasthecactus.github.io/assetra/
+
 Version 1.0 contains: core asset engine (built-in and custom types, attributes, relations, tags, lifecycle,
 ownership), tamper-evident history and audit log, local bootstrap admin with TOTP, OIDC (Entra ID, Authentik,
 Keycloak), API tokens, RBAC with scopes, REST API with OpenAPI, CSV/JSON import and export, the Angular UI (generic
@@ -61,6 +63,7 @@ Everything except the following lives in the database and the admin UI.
 | `ASSETRA_DATA_DIR` | `./data` (`/data` in the image) | SQLite file, generated key, backups |
 | `ASSETRA_STATIC_DIR` | – (`/app/static` in the image) | Compiled SPA |
 | `ASSETRA_SESSION_IDLE_MINUTES` / `ASSETRA_SESSION_ABSOLUTE_HOURS` | 60 / 12 | Session lifetime defaults |
+| `ASSETRA_REAUTH_WINDOW_MINUTES` | 10 | How long a re-authentication stays valid for sensitive actions |
 | `ASSETRA_MAX_IMPORT_BYTES` | 20 MiB | Import size limit |
 | `ASSETRA_METRICS` | `false` | Expose Prometheus metrics at `/metrics` |
 | `ASSETRA_LOG_LEVEL` / `ASSETRA_LOG_JSON` | `INFO` / `true` | JSON logs to stdout with request IDs |

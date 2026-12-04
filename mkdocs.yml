@@ -1,0 +1,146 @@
+site_name: Assetra
+site_description: Self-hosted, modular asset inventory and CMDB for IT and security teams
+site_url: https://eliasthecactus.github.io/assetra/
+repo_url: https://github.com/eliasthecactus/assetra
+repo_name: eliasthecactus/assetra
+edit_uri: edit/main/docs/
+copyright: Assetra is licensed under AGPL-3.0-only. In active development.
+
+docs_dir: docs
+strict: true
+
+exclude_docs: |
+  requirements.txt
+
+theme:
+  name: material
+  language: en
+  icon:
+    logo: material/cube-scan
+    repo: fontawesome/brands/github
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: indigo
+      accent: indigo
+      toggle:
+        icon: material/brightness-7
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: indigo
+      accent: indigo
+      toggle:
+        icon: material/brightness-4
+        name: Switch to light mode
+  features:
+    - navigation.tabs
+    - navigation.sections
+    - navigation.top
+    - navigation.indexes
+    - navigation.footer
+    - search.suggest
+    - search.highlight
+    - content.code.copy
+    - content.tabs.link
+    - toc.follow
+
+plugins:
+  - search
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - def_list
+  - footnotes
+  - md_in_html
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.details
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+  - pymdownx.tabbed:
+      alternate_style: true
+  - pymdownx.highlight:
+      anchor_linenums: true
+  - pymdownx.inlinehilite
+  - pymdownx.keys
+  - pymdownx.snippets
+  - pymdownx.tasklist:
+      custom_checkbox: true
+
+nav:
+  - Home: index.md
+  - Getting started:
+      - getting-started/index.md
+      - Quick start: getting-started/quick-start.md
+      - First-time setup: getting-started/first-setup.md
+      - Concepts: getting-started/concepts.md
+  - User guide:
+      - user-guide/index.md
+      - Working with assets: user-guide/assets.md
+      - Search and filters: user-guide/search-and-filters.md
+      - Relations and impact: user-guide/relations-and-impact.md
+      - History: user-guide/history.md
+      - Import and export: user-guide/import-export.md
+      - Type designer: user-guide/type-designer.md
+      - ISMS: user-guide/isms.md
+      - Profile and API tokens: user-guide/profile.md
+  - Administration:
+      - admin/index.md
+      - Authentication: admin/authentication.md
+      - "OIDC: Microsoft Entra ID": admin/oidc-entra.md
+      - "OIDC: Authentik": admin/oidc-authentik.md
+      - "OIDC: Keycloak": admin/oidc-keycloak.md
+      - Roles and permissions: admin/roles-and-permissions.md
+      - Users and service accounts: admin/users.md
+      - Organisation and tags: admin/organisation.md
+      - Modules: admin/modules.md
+      - Audit log: admin/audit-log.md
+  - Operations:
+      - operations/index.md
+      - Deployment with Docker: operations/deployment.md
+      - Reverse proxy and TLS: operations/reverse-proxy.md
+      - Configuration: operations/configuration.md
+      - Backup and restore: operations/backup-restore.md
+      - Upgrades and migrations: operations/upgrades.md
+      - Monitoring and logs: operations/monitoring.md
+      - Command-line tool: operations/cli.md
+      - Troubleshooting: operations/troubleshooting.md
+  - Security:
+      - security/index.md
+      - Hardening checklist: security/hardening.md
+  - API:
+      - api/index.md
+      - Authentication: api/authentication.md
+      - Conventions: api/conventions.md
+      - Examples: api/examples.md
+      - Contract (v1): api-contract.md
+  - Reference:
+      - reference/index.md
+      - Field types: reference/field-types.md
+      - Built-in asset types: reference/asset-types.md
+      - Relation types: reference/relation-types.md
+      - Filter expressions: reference/filter-expressions.md
+      - Permissions: reference/permissions.md
+      - Environment variables: reference/environment.md
+  - Development:
+      - development/index.md
+      - Architecture: development/architecture.md
+      - Local setup: development/local-setup.md
+      - Testing: development/testing.md
+      - Writing a module: module-development.md
+      - Contributing: development/contributing.md
+      - Decision records:
+          - development/adr.md
+          - "0001 Modular monolith": adr/0001-modular-monolith.md
+          - "0002 Hybrid asset model": adr/0002-hybrid-asset-model.md
+          - "0003 Sessions and tokens": adr/0003-sessions-and-tokens.md
+          - "0004 Tamper-evident history": adr/0004-tamper-evident-history.md
+          - "0005 Licensing": adr/0005-licensing.md
+          - "0006 Content Security Policy": adr/0006-content-security-policy.md
+  - Roadmap: roadmap.md
