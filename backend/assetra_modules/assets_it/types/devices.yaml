@@ -1,0 +1,62 @@
+types:
+  - key: device
+    name: Device
+    description: Physical or virtual hardware.
+    icon: server
+    abstract: true
+    fields:
+      serial_number: { type: string, label: Serial number, unique: true, group: Hardware }
+      manufacturer: { type: string, label: Manufacturer, group: Hardware }
+      model: { type: string, label: Model, group: Hardware }
+      inventory_number: { type: string, label: Inventory number, unique: true, group: Hardware }
+      purchase_date: { type: date, label: Purchase date, group: Commercial }
+      warranty_until: { type: date, label: Warranty until, notify_before_days: 60, group: Commercial }
+
+  - key: endpoint
+    name: Endpoint
+    description: Computers used by people.
+    parent: device
+    icon: desktop
+    abstract: true
+    fields:
+      hostname: { type: string, label: Hostname, regex: "[A-Za-z0-9][A-Za-z0-9.-]{0,252}" }
+      entra_device_id: { type: string, label: Entra device ID, unique: true, group: Management }
+      intune_device_id: { type: string, label: Intune device ID, unique: true, group: Management }
+      os: { type: enum, label: Operating system, values: [Windows 11, Windows 10, macOS, Linux, ChromeOS] }
+      os_version: { type: string, label: OS version }
+      encryption: { type: enum, label: Disk encryption, values: [BitLocker, FileVault, LUKS, none, unknown] }
+      assigned_to: { type: principal_ref, label: Assigned to }
+
+  - key: laptop
+    name: Laptop
+    parent: endpoint
+    icon: laptop
+
+  - key: desktop
+    name: Desktop
+    parent: endpoint
+    icon: desktop
+
+  - key: mobile_device
+    name: Mobile device
+    description: Phones and tablets managed through MDM.
+    parent: device
+    icon: mobile
+    abstract: true
+    fields:
+      imei: { type: string, label: IMEI, unique: true, regex: "[0-9]{15}" }
+      mobile_os: { type: enum, label: Operating system, values: [iOS, iPadOS, Android, other] }
+      mobile_os_version: { type: string, label: OS version }
+      mdm_state: { type: enum, label: MDM state, values: [enrolled, pending, not_enrolled, retired, unknown] }
+      phone_number: { type: string, label: Phone number, regex: "\\+?[0-9 ()-]{5,20}", sensitivity: internal }
+      user: { type: principal_ref, label: Assigned to }
+
+  - key: smartphone
+    name: Smartphone
+    parent: mobile_device
+    icon: mobile
+
+  - key: tablet
+    name: Tablet
+    parent: mobile_device
+    icon: tablet

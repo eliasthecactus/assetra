@@ -1,0 +1,18 @@
+# Direction convention: "from" depends on "to".
+exposed_by:
+  name: is exposed by
+  inverse_name: exposes
+  from_types: [api_endpoint]
+  to_types: [application]
+  cardinality: many_to_one
+  propagates_protection: true
+consumes:
+  name: consumes
+  inverse_name: is consumed by
+  to_types: [api_endpoint]
+  propagates_protection: true
+licensed_by:
+  name: is licensed by
+  inverse_name: covers
+  from_types: [application]
+  to_types: [licence]

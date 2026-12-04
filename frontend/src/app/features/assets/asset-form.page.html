@@ -1,0 +1,208 @@
+<section class="page">
+  @if (isEdit() && loading() && !asset()) {
+    <p class="muted">{{ 'common.loading' | t }}</p>
+  } @else if (loadError()) {
+    <p-message severity="error">{{ loadError() }}</p-message>
+  } @else if (!typeKey()) {
+    <header class="page-header">
+      <div class="title"><h1>{{ 'assets.new' | t }}</h1></div>
+    </header>
+    <form class="panel stack" (ngSubmit)="chooseType()" data-testid="asset-type-picker">
+      <div class="field">
+        <label for="new-type" class="required">{{ 'assets.form.chooseType' | t }}</label>
+        <p-select
+          inputId="new-type"
+          name="type"
+          [options]="typeChoices()"
+          optionLabel="label"
+          optionValue="value"
+          [(ngModel)]="pickedType"
+          [filter]="true"
+          filterBy="label"
+          [placeholder]="'common.select' | t"
+          [loading]="!typesLoaded()"
+          [fluid]="true"
+          data-testid="asset-type-select"
+        >
+          <ng-template #item let-o>
+            <span><i [class]="o.icon" aria-hidden="true"></i> {{ o.label }}</span>
+          </ng-template>
+        </p-select>
+      </div>
+      <div class="form-actions">
+        <a routerLink="/assets" class="p-button p-component p-button-secondary p-button-text">{{ 'common.cancel' | t }}</a>
+        <p-button type="submit" [label]="'common.next' | t" [disabled]="!pickedType" data-testid="asset-type-next" />
+      </div>
+    </form>
+  } @else if (typesLoaded() && !assetType()) {
+    <p-message severity="error">{{ 'assets.form.unknownType' | t: { type: typeKey() ?? '' } }}</p-message>
+  } @else if (assetType(); as type) {
+    <header class="page-header">
+      <div class="title">
+        <i [class]="iconClass(type.icon) + ' muted'" aria-hidden="true"></i>
+        <h1>
+          @if (asset(); as a) {
+            {{ 'assets.form.editTitle' | t: { name: a.name } }}
+          } @else {
+            {{ 'assets.form.newTitle' | t: { type: type.name } }}
+          }
+        </h1>
+      </div>
+    </header>
+
+    @if (asset()?.redacted_fields?.length) {
+      <p-message severity="info">{{ 'assets.form.redactedInfo' | t }}</p-message>
+    }
+
+    <form class="stack" (ngSubmit)="submit()" novalidate data-testid="asset-form">
+      <fieldset class="group" [formGroup]="form()">
+        <legend>{{ 'assets.general' | t }}</legend>
+        <div class="form-grid">
+          <div class="field">
+            <label for="asset-name" class="required">{{ 'common.name' | t }}</label>
+            <input
+              pInputText
+              id="asset-name"
+              formControlName="name"
+              autocomplete="off"
+              [invalid]="!!coreError('name')"
+              [attr.aria-invalid]="!!coreError('name')"
+              [attr.aria-describedby]="coreError('name') ? 'asset-name-error' : null"
+              [fluid]="true"
+              data-testid="asset-name"
+            />
+            @if (coreError('name'); as e) {
+              <span class="error-text" id="asset-name-error" role="alert">{{ e }}</span>
+            }
+          </div>
+          <div class="field">
+            <label for="asset-status">{{ 'assets.col.status' | t }}</label>
+            <p-select
+              inputId="asset-status"
+              formControlName="status"
+              [options]="statusOptions()"
+              optionLabel="label"
+              optionValue="value"
+              [invalid]="!!coreError('status')"
+              appendTo="body"
+              [fluid]="true"
+              data-testid="asset-status-select"
+            />
+            @if (coreError('status'); as e) {
+              <span class="error-text" role="alert">{{ e }}</span>
+            }
+          </div>
+          <div class="field">
+            <label for="asset-owner">{{ 'assets.col.owner' | t }}</label>
+            <app-field-input formControlName="owner_id" [field]="ownerField" inputId="asset-owner" [invalid]="!!coreError('owner_id')" />
+            @if (coreError('owner_id'); as e) {
+              <span class="error-text" role="alert">{{ e }}</span>
+            }
+          </div>
+          <div class="field">
+            <label for="asset-org">{{ 'assets.col.orgUnit' | t }}</label>
+            <p-select
+              inputId="asset-org"
+              formControlName="org_unit_id"
+              [options]="orgUnitOptions()"
+              optionLabel="label"
+              optionValue="value"
+              [showClear]="true"
+              [filter]="orgUnitOptions().length > 8"
+              [placeholder]="'common.notSet' | t"
+              [invalid]="!!coreError('org_unit_id')"
+              appendTo="body"
+              [fluid]="true"
+            />
+            @if (coreError('org_unit_id'); as e) {
+              <span class="error-text" role="alert">{{ e }}</span>
+            }
+          </div>
+          <div class="field">
+            <label for="asset-location">{{ 'assets.col.location' | t }}</label>
+            <app-field-input
+              formControlName="location_id"
+              [field]="locationField"
+              inputId="asset-location"
+              [invalid]="!!coreError('location_id')"
+            />
+            @if (coreError('location_id'); as e) {
+              <span class="error-text" role="alert">{{ e }}</span>
+            }
+          </div>
+          <div class="field">
+            <label for="asset-criticality">{{ 'assets.col.criticality' | t }}</label>
+            <p-select
+              inputId="asset-criticality"
+              formControlName="criticality"
+              [options]="criticalityOptions()"
+              optionLabel="label"
+              optionValue="value"
+              [showClear]="true"
+              [placeholder]="'common.notSet' | t"
+              [invalid]="!!coreError('criticality')"
+              appendTo="body"
+              [fluid]="true"
+            />
+          </div>
+          <div class="field wide">
+            <label for="asset-tags">{{ 'assets.col.tags' | t }}</label>
+            <p-autocomplete
+              inputId="asset-tags"
+              formControlName="tags"
+              [multiple]="true"
+              [suggestions]="tagSuggestions()"
+              (completeMethod)="searchTags($event)"
+              [addOnBlur]="true"
+              separator=","
+              [typeahead]="true"
+              aria-describedby="asset-tags-help"
+              appendTo="body"
+              [fluid]="true"
+            />
+            <span class="help" id="asset-tags-help">{{ 'assets.form.tagsHelp' | t }}</span>
+          </div>
+        </div>
+      </fieldset>
+
+      <app-dynamic-form
+        [fields]="fields()"
+        [form]="attrs()"
+        [serverErrors]="attrErrors()"
+        [submitted]="submitted()"
+        [redacted]="redacted()"
+      />
+
+      <fieldset class="group" [formGroup]="form()">
+        <legend>{{ 'assets.form.change' | t }}</legend>
+        <div class="field">
+          <label for="asset-reason">{{ 'common.reason' | t }}</label>
+          <input pInputText id="asset-reason" formControlName="reason" aria-describedby="asset-reason-help" [fluid]="true" />
+          <span class="help" id="asset-reason-help">{{ 'common.reasonHint' | t }}</span>
+        </div>
+      </fieldset>
+
+      @if (generalErrors().length) {
+        <p-message severity="error" data-testid="asset-form-error">
+          <ul class="errors">
+            @for (e of generalErrors(); track $index) {
+              <li>{{ e }}</li>
+            }
+          </ul>
+        </p-message>
+      }
+
+      <div class="form-actions">
+        <a
+          class="p-button p-component p-button-secondary p-button-text"
+          [routerLink]="asset() ? ['/assets', asset()!.id] : ['/assets']"
+          [queryParams]="asset() ? {} : { type: typeKey() }"
+          >{{ 'common.cancel' | t }}</a
+        >
+        <p-button type="submit" [label]="'common.save' | t" icon="pi pi-check" [loading]="busy()" data-testid="asset-save" />
+      </div>
+    </form>
+  } @else {
+    <p class="muted">{{ 'common.loading' | t }}</p>
+  }
+</section>

@@ -1,0 +1,13 @@
+# Direction convention: "from" depends on "to". Protection flows from primary assets along
+# relation types with propagates_protection (core: uses, runs_on, depends_on).
+processes:
+  name: processes
+  inverse_name: is processed by
+  from_types: [business_process]
+  to_types: [information_asset]
+  propagates_protection: true
+stored_in:
+  name: is stored in
+  inverse_name: stores
+  from_types: [information_asset]
+  propagates_protection: true

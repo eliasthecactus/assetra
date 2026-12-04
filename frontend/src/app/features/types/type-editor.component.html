@@ -1,0 +1,262 @@
+@let meta = shownMeta();
+<form class="stack" (ngSubmit)="save()" novalidate data-testid="type-editor">
+  <div class="page-header">
+    <div class="title">
+      <i [class]="iconPreview()" aria-hidden="true"></i>
+      <h2>
+        @if (isNew()) {
+          {{ 'types.newType' | t }}
+        } @else {
+          {{ 'types.editType' | t: { name: base()!.name } }}
+        }
+      </h2>
+    </div>
+  </div>
+
+  @if (moduleType()) {
+    <p-message severity="info" [text]="'types.moduleTypeHint' | t: { module: base()!.module ?? '' }" />
+  } @else {
+    <fieldset class="group">
+      <legend>{{ 'types.general' | t }}</legend>
+      <div class="form-grid">
+        <div class="field">
+          <label for="te-key" class="required">{{ 'common.key' | t }}</label>
+          <input
+            pInputText
+            id="te-key"
+            name="key"
+            class="mono"
+            [ngModel]="key()"
+            (ngModelChange)="key.set($event.trim())"
+            [disabled]="!isNew()"
+            [invalid]="!!meta['key']"
+            [attr.aria-invalid]="!!meta['key']"
+            [attr.aria-describedby]="meta['key'] ? 'te-key-error' : 'te-key-help'"
+            autocomplete="off"
+            spellcheck="false"
+            data-testid="type-key"
+          />
+          @if (meta['key']) {
+            <span class="error-text" id="te-key-error">{{ meta['key'] }}</span>
+          } @else {
+            <span class="help" id="te-key-help">{{ 'types.keyHelp' | t }}</span>
+          }
+        </div>
+        <div class="field">
+          <label for="te-name" class="required">{{ 'common.name' | t }}</label>
+          <input
+            pInputText
+            id="te-name"
+            name="name"
+            [ngModel]="name()"
+            (ngModelChange)="name.set($event)"
+            [invalid]="!!meta['name']"
+            [attr.aria-invalid]="!!meta['name']"
+            [attr.aria-describedby]="meta['name'] ? 'te-name-error' : null"
+            data-testid="type-name"
+          />
+          @if (meta['name']) {
+            <span class="error-text" id="te-name-error">{{ meta['name'] }}</span>
+          }
+        </div>
+        <div class="field">
+          <label for="te-parent">{{ 'types.parent' | t }}</label>
+          <p-select
+            inputId="te-parent"
+            name="parent"
+            [options]="parentOptions()"
+            optionLabel="label"
+            optionValue="value"
+            [ngModel]="parent()"
+            (ngModelChange)="parent.set($event ?? null)"
+            [showClear]="isNew()"
+            [filter]="true"
+            [disabled]="!isNew()"
+            [placeholder]="'types.noParent' | t"
+            appendTo="body"
+            [fluid]="true"
+          />
+          @if (meta['parent_key']) {
+            <span class="error-text">{{ meta['parent_key'] }}</span>
+          }
+        </div>
+        <div class="field">
+          <label for="te-icon">{{ 'types.icon' | t }}</label>
+          <div class="row icon-row">
+            <i [class]="iconPreview()" aria-hidden="true"></i>
+            <input
+              pInputText
+              id="te-icon"
+              name="icon"
+              class="mono grow"
+              [ngModel]="icon()"
+              (ngModelChange)="icon.set($event)"
+              placeholder="server"
+              aria-describedby="te-icon-help"
+            />
+          </div>
+          <span class="help" id="te-icon-help">{{ 'types.iconHelp' | t }}</span>
+        </div>
+        <div class="field wide">
+          <label for="te-description">{{ 'common.description' | t }}</label>
+          <textarea
+            pTextarea
+            id="te-description"
+            name="description"
+            rows="2"
+            [autoResize]="true"
+            [ngModel]="description()"
+            (ngModelChange)="description.set($event)"
+          ></textarea>
+        </div>
+        <div class="field-check">
+          <p-checkbox inputId="te-abstract" name="abstract" [binary]="true" [ngModel]="isAbstract()" (ngModelChange)="isAbstract.set($event)" />
+          <label for="te-abstract">{{ 'types.abstract' | t }}</label>
+        </div>
+      </div>
+    </fieldset>
+
+    <fieldset class="group">
+      <legend>{{ 'types.statuses' | t }}</legend>
+      <p class="help muted small">{{ 'types.statusesHelp' | t }}</p>
+      @if (statuses().length) {
+        <ol class="status-list">
+          @for (s of statuses(); track s; let i = $index, first = $first, last = $last) {
+            <li>
+              <span class="mono grow">{{ s }}</span>
+              <span class="muted small">{{ i18n.status(s) }}</span>
+              <p-button icon="pi pi-arrow-up" [text]="true" size="small" severity="secondary" [disabled]="first" [ariaLabel]="'types.moveUp' | t: { name: s }" (onClick)="moveStatus(i, -1)" />
+              <p-button icon="pi pi-arrow-down" [text]="true" size="small" severity="secondary" [disabled]="last" [ariaLabel]="'types.moveDown' | t: { name: s }" (onClick)="moveStatus(i, 1)" />
+              <p-button icon="pi pi-times" [text]="true" size="small" severity="danger" [ariaLabel]="'types.removeStatus' | t: { name: s }" (onClick)="removeStatus(s)" />
+            </li>
+          }
+        </ol>
+      } @else {
+        <p class="muted small">{{ 'types.statusesInherited' | t }}</p>
+      }
+      <div class="row">
+        <label for="te-status" class="sr-only">{{ 'types.newStatus' | t }}</label>
+        <input
+          pInputText
+          id="te-status"
+          name="newStatus"
+          class="mono"
+          [ngModel]="newStatus()"
+          (ngModelChange)="newStatus.set($event.trim())"
+          (keydown.enter)="$event.preventDefault(); addStatus()"
+          [placeholder]="'types.newStatus' | t"
+          [invalid]="!statusPatternOk()"
+          [attr.aria-invalid]="!statusPatternOk()"
+          [attr.aria-describedby]="statusPatternOk() ? null : 'te-status-error'"
+        />
+        <p-button icon="pi pi-plus" [label]="'common.add' | t" size="small" severity="secondary" [disabled]="!newStatus() || !statusPatternOk()" (onClick)="addStatus()" />
+        @if (!statuses().length) {
+          <p-button [label]="'types.useDefaultStatuses' | t" size="small" [text]="true" (onClick)="useDefaultStatuses()" />
+        }
+      </div>
+      @if (!statusPatternOk()) {
+        <span class="error-text" id="te-status-error">{{ 'types.err.statusPattern' | t }}</span>
+      }
+      @if (meta['statuses']) {
+        <span class="error-text">{{ meta['statuses'] }}</span>
+      }
+    </fieldset>
+  }
+
+  <div class="editor-grid">
+    <fieldset class="group">
+      <legend>{{ (moduleType() ? 'types.customFields' : 'types.fields') | t }}</legend>
+      @if (fixedFields().length) {
+        <details class="fixed">
+          <summary>{{ (moduleType() ? 'types.moduleFields' : 'types.inheritedFields') | t: { n: fixedFields().length } }}</summary>
+          <ul>
+            @for (f of fixedFields(); track f.name) {
+              <li>
+                <span class="mono">{{ f.name }}</span>
+                <span class="muted small">{{ 'fieldTypes.' + f.type | t }} · {{ fixedSource(f) }}</span>
+              </li>
+            }
+          </ul>
+        </details>
+      }
+      <ol class="field-list" data-testid="type-fields">
+        @for (d of drafts(); track d.name + $index; let i = $index, first = $first, last = $last) {
+          <li [attr.data-field-row]="i">
+            <div class="grow">
+              <div>
+                <span class="mono">{{ d.name }}</span>
+                @if (d.def.label) {
+                  <span class="muted"> · {{ d.def.label }}</span>
+                }
+              </div>
+              <div class="row small">
+                <span class="muted">{{ 'fieldTypes.' + d.def.type | t }}</span>
+                @if (d.def.required) {
+                  <p-tag [value]="'types.field.required' | t" severity="secondary" />
+                }
+                @if (d.def.unique) {
+                  <p-tag [value]="'types.field.unique' | t" severity="secondary" />
+                }
+                @if (d.def.many) {
+                  <p-tag [value]="'types.field.many' | t" severity="secondary" />
+                }
+                @if (d.def.sensitivity === 'confidential') {
+                  <p-tag [value]="'sensitivity.confidential' | t" severity="warn" />
+                }
+                @if (d.def.group) {
+                  <span class="muted">{{ 'types.field.group' | t }}: {{ d.def.group }}</span>
+                }
+              </div>
+              @if (fieldErrs()[d.name]) {
+                <span class="error-text" role="alert">{{ fieldErrs()[d.name] }}</span>
+              }
+            </div>
+            <p-button data-dir="up" icon="pi pi-arrow-up" [text]="true" size="small" severity="secondary" [disabled]="first" [ariaLabel]="'types.moveUp' | t: { name: d.name }" (onClick)="moveField(i, -1, $event)" />
+            <p-button data-dir="down" icon="pi pi-arrow-down" [text]="true" size="small" severity="secondary" [disabled]="last" [ariaLabel]="'types.moveDown' | t: { name: d.name }" (onClick)="moveField(i, 1, $event)" />
+            <p-button icon="pi pi-pencil" [text]="true" size="small" [ariaLabel]="'types.editField' | t: { name: d.name }" (onClick)="editField(i)" />
+            <p-button icon="pi pi-trash" [text]="true" size="small" severity="danger" [ariaLabel]="'types.removeField' | t: { name: d.name }" (onClick)="removeField(i)" />
+          </li>
+        } @empty {
+          <li class="muted small">{{ 'types.noOwnFields' | t }}</li>
+        }
+      </ol>
+      <div>
+        <p-button icon="pi pi-plus" [label]="'types.addField' | t" size="small" severity="secondary" data-testid="add-field" (onClick)="addField()" />
+      </div>
+    </fieldset>
+
+    <section class="panel preview" [attr.aria-label]="'types.preview' | t">
+      <div class="panel-title">{{ 'types.preview' | t }}</div>
+      <p class="muted small">{{ 'types.previewHint' | t }}</p>
+      <app-dynamic-form [fields]="previewFields()" [form]="previewForm()" idPrefix="preview-" />
+    </section>
+  </div>
+
+  @if (general()) {
+    <p-message severity="error" [text]="general()!" />
+  }
+  <div class="form-actions">
+    <p-button type="button" [label]="'common.cancel' | t" severity="secondary" [text]="true" (onClick)="cancelled.emit()" />
+    <p-button type="submit" [label]="'common.save' | t" icon="pi pi-save" [loading]="busy()" data-testid="type-save" />
+  </div>
+</form>
+
+<p-dialog
+  [visible]="!!editing()"
+  (visibleChange)="!$event && editing.set(null)"
+  [modal]="true"
+  [header]="(editing()?.index === null ? 'types.addField' : 'types.editFieldTitle') | t"
+  [style]="{ width: 'min(52rem, 96vw)' }"
+  [draggable]="false"
+>
+  @if (editing(); as e) {
+    <app-field-editor
+      [initial]="e.draft"
+      [takenNames]="takenNames(e.index)"
+      [types]="types()"
+      [serverError]="fieldErrs()[e.draft.name] || null"
+      (done)="applyField($event)"
+      (cancelled)="editing.set(null)"
+    />
+  }
+</p-dialog>

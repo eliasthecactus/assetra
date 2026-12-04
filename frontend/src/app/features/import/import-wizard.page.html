@@ -1,0 +1,328 @@
+<section class="page">
+  <header class="page-header">
+    <div class="title">
+      <i class="pi pi-upload" aria-hidden="true"></i>
+      <h1>{{ 'import.title' | t }}</h1>
+    </div>
+  </header>
+
+  <nav [attr.aria-label]="'import.progress' | t">
+    <ol class="steps">
+      @for (s of steps; track s; let i = $index) {
+        <li [class.current]="step() === s" [class.done]="i < stepIndex()">
+          <button
+            type="button"
+            [disabled]="!canEnter(s) || step() === s"
+            [attr.aria-current]="step() === s ? 'step' : null"
+            (click)="go(s)"
+          >
+            <span class="num" aria-hidden="true">{{ i + 1 }}</span>
+            {{ 'import.steps.' + s | t }}
+          </button>
+        </li>
+      }
+    </ol>
+  </nav>
+
+  <div class="panel stack">
+    <h2 id="import-step-title" tabindex="-1">{{ 'import.steps.' + step() | t }}</h2>
+
+    @switch (step()) {
+      @case ('upload') {
+        <p class="muted">{{ 'import.uploadHint' | t }}</p>
+        <label
+          class="dropzone"
+          for="import-file"
+          [class.dragging]="dragging()"
+          (dragover)="onDragOver($event)"
+          (dragleave)="dragging.set(false)"
+          (drop)="onDrop($event)"
+        >
+          <i class="pi pi-file-import" aria-hidden="true"></i>
+          <span>{{ 'import.chooseFile' | t }}</span>
+          <span class="muted small">{{ 'import.dropHint' | t }}</span>
+          <input
+            id="import-file"
+            type="file"
+            accept=".csv,.json,text/csv,application/json"
+            data-testid="import-file"
+            (change)="onFileInput($event)"
+          />
+        </label>
+        @if (file(); as f) {
+          <p>
+            <strong>{{ f.name }}</strong>
+            <span class="muted"> · {{ format().toUpperCase() }} · {{ 'import.columnCount' | t: { n: headers().length } }}</span>
+          </p>
+        }
+        @if (parseError()) {
+          <p-message severity="error" [text]="parseError()!" />
+        }
+        <div class="form-actions">
+          <p-button
+            [label]="'common.next' | t"
+            icon="pi pi-arrow-right"
+            iconPos="right"
+            [disabled]="!headers().length"
+            data-testid="import-next"
+            (onClick)="go('type')"
+          />
+        </div>
+      }
+
+      @case ('type') {
+        <div class="field narrow">
+          <label for="import-type">{{ 'import.targetType' | t }}</label>
+          <p-select
+            inputId="import-type"
+            data-testid="import-type"
+            [options]="typeOptions()"
+            optionLabel="label"
+            optionValue="value"
+            [ngModel]="typeKey()"
+            (ngModelChange)="selectType($event)"
+            [filter]="true"
+            [placeholder]="'common.select' | t"
+            appendTo="body"
+            [fluid]="true"
+          />
+          <span class="help">{{ 'import.typeHint' | t }}</span>
+        </div>
+        <div class="form-actions">
+          <p-button [label]="'common.back' | t" severity="secondary" [text]="true" (onClick)="go('upload')" />
+          <p-button
+            [label]="'common.next' | t"
+            icon="pi pi-arrow-right"
+            iconPos="right"
+            [disabled]="!typeKey()"
+            data-testid="import-next"
+            (onClick)="go('mapping')"
+          />
+        </div>
+      }
+
+      @case ('mapping') {
+        <div class="row">
+          <p class="muted grow">{{ 'import.mappingHint' | t: { mapped: mappedCount(), total: headers().length } }}</p>
+          <p-button
+            [label]="'import.autoMatch' | t"
+            icon="pi pi-sparkles"
+            severity="secondary"
+            [text]="true"
+            size="small"
+            (onClick)="rematch()"
+          />
+        </div>
+        <p-table [value]="headers()" styleClass="dense" [tableStyle]="{ 'min-width': '36rem' }">
+          <ng-template #header>
+            <tr>
+              <th scope="col">{{ 'import.sourceColumn' | t }}</th>
+              <th scope="col">{{ 'import.sample' | t }}</th>
+              <th scope="col">{{ 'import.targetColumn' | t }}</th>
+            </tr>
+          </ng-template>
+          <ng-template #body let-col let-i="rowIndex">
+            <tr>
+              <td class="mono">{{ col }}</td>
+              <td class="muted small sample">{{ samples()[col] || '–' }}</td>
+              <td>
+                <p-select
+                  [inputId]="'map-' + i"
+                  [attr.data-testid]="'import-mapping-' + col"
+                  [options]="targets()"
+                  optionLabel="label"
+                  optionValue="value"
+                  [ngModel]="mapping()[col] || ''"
+                  (ngModelChange)="setTarget(col, $event)"
+                  [filter]="true"
+                  [ariaLabel]="'import.targetFor' | t: { column: col }"
+                  [invalid]="!!mapping()[col] && duplicateTargets().includes(mapping()[col])"
+                  appendTo="body"
+                  [fluid]="true"
+                />
+              </td>
+            </tr>
+          </ng-template>
+        </p-table>
+        @if (duplicateTargets().length) {
+          <p-message severity="error" [text]="'import.duplicateTargets' | t: { targets: duplicateTargets().join(', ') }" />
+        }
+        <div class="form-actions">
+          <p-button [label]="'common.back' | t" severity="secondary" [text]="true" (onClick)="go('type')" />
+          <p-button
+            [label]="'common.next' | t"
+            icon="pi pi-arrow-right"
+            iconPos="right"
+            [disabled]="!mappedCount() || duplicateTargets().length > 0"
+            data-testid="import-next"
+            (onClick)="go('options')"
+          />
+        </div>
+      }
+
+      @case ('options') {
+        <fieldset class="group">
+          <legend>{{ 'import.mode' | t }}</legend>
+          <div class="stack">
+            <div class="field-check">
+              <p-radiobutton
+                inputId="mode-create"
+                name="mode"
+                value="create"
+                [ngModel]="mode()"
+                (ngModelChange)="setMode($event)"
+              />
+              <label for="mode-create">{{ 'import.modeCreate' | t }}</label>
+            </div>
+            <div class="field-check">
+              <p-radiobutton
+                inputId="mode-upsert"
+                name="mode"
+                value="upsert"
+                [ngModel]="mode()"
+                (ngModelChange)="setMode($event)"
+              />
+              <label for="mode-upsert">{{ 'import.modeUpsert' | t }}</label>
+            </div>
+          </div>
+        </fieldset>
+        @if (mode() === 'upsert') {
+          <div class="field narrow">
+            <label for="import-match-on">{{ 'import.matchOn' | t }}</label>
+            <p-select
+              inputId="import-match-on"
+              [options]="matchOnChoices()"
+              [ngModel]="matchOn()"
+              (ngModelChange)="setMatchOn($event)"
+              appendTo="body"
+              [fluid]="true"
+            />
+            <span class="help">{{ 'import.matchOnHint' | t }}</span>
+          </div>
+        }
+        @if (optionsProblem()) {
+          <p-message severity="warn" [text]="optionsProblem()! | t: { field: matchOn() }" />
+        }
+        @if (errorSummary()) {
+          <p-message severity="error" [text]="errorSummary()!" />
+        }
+        <div class="form-actions">
+          <p-button [label]="'common.back' | t" severity="secondary" [text]="true" (onClick)="go('mapping')" />
+          <p-button
+            [label]="'import.dryRun' | t"
+            icon="pi pi-eye"
+            [loading]="busy()"
+            [disabled]="!!optionsProblem()"
+            data-testid="import-dry-run"
+            (onClick)="dryRun()"
+          />
+        </div>
+      }
+
+      @case ('preview') {
+        @if (preview(); as p) {
+          <div class="summary" data-testid="import-summary" role="status">
+            <span><strong>{{ p.total }}</strong> {{ 'import.count.total' | t }}</span>
+            <span><strong>{{ p.created }}</strong> {{ 'import.count.created' | t }}</span>
+            <span><strong>{{ p.updated }}</strong> {{ 'import.count.updated' | t }}</span>
+            <span><strong>{{ p.unchanged }}</strong> {{ 'import.count.unchanged' | t }}</span>
+            <span [class.error-text]="p.failed > 0"><strong>{{ p.failed }}</strong> {{ 'import.count.failed' | t }}</span>
+          </div>
+          <p class="muted small">{{ 'import.previewHint' | t }}</p>
+          <p-table [value]="p.preview" styleClass="dense" [tableStyle]="{ 'min-width': '40rem' }">
+            <ng-template #header>
+              <tr>
+                <th scope="col">{{ 'import.row' | t }}</th>
+                <th scope="col">{{ 'import.action' | t }}</th>
+                <th scope="col">{{ 'common.name' | t }}</th>
+                <th scope="col">{{ 'import.changes' | t }}</th>
+              </tr>
+            </ng-template>
+            <ng-template #body let-r>
+              <tr>
+                <td>{{ r.row }}</td>
+                <td><p-tag [severity]="actionSeverity(r.action)" [value]="'import.actions.' + r.action | t" /></td>
+                <td>
+                  @if (r.id) {
+                    <a [routerLink]="['/assets', r.id]">{{ r.name }}</a>
+                  } @else {
+                    {{ r.name }}
+                  }
+                </td>
+                <td>
+                  <ul class="changes">
+                    @for (c of changeList(r.changes); track c.key) {
+                      <li>
+                        <span class="mono">{{ c.key }}</span>:
+                        <span class="diff-old">{{ c.old }}</span>
+                        <span aria-hidden="true"> → </span>
+                        <span class="sr-only">{{ 'import.becomes' | t }}</span>
+                        <span class="diff-new">{{ c.new }}</span>
+                      </li>
+                    }
+                  </ul>
+                </td>
+              </tr>
+            </ng-template>
+            <ng-template #emptymessage>
+              <tr>
+                <td colspan="4" class="empty">{{ 'import.noRows' | t }}</td>
+              </tr>
+            </ng-template>
+          </p-table>
+        }
+        @if (errors().length) {
+          <h3>{{ 'import.errors' | t }}</h3>
+          <p-table [value]="errors()" styleClass="dense">
+            <ng-template #header>
+              <tr>
+                <th scope="col">{{ 'import.row' | t }}</th>
+                <th scope="col">{{ 'import.field' | t }}</th>
+                <th scope="col">{{ 'import.message' | t }}</th>
+              </tr>
+            </ng-template>
+            <ng-template #body let-e>
+              <tr>
+                <td>{{ e.row ?? '–' }}</td>
+                <td class="mono">{{ e.field ?? '–' }}</td>
+                <td>{{ e.message }}</td>
+              </tr>
+            </ng-template>
+          </p-table>
+        }
+        @if (errorSummary()) {
+          <p-message severity="error" [text]="errorSummary()!" />
+        }
+        <div class="form-actions">
+          <p-button [label]="'common.back' | t" severity="secondary" [text]="true" (onClick)="go('options')" />
+          <p-button
+            [label]="'import.apply' | t"
+            icon="pi pi-check"
+            [loading]="busy()"
+            [disabled]="(preview()?.failed ?? 0) > 0"
+            data-testid="import-apply"
+            (onClick)="apply()"
+          />
+        </div>
+      }
+
+      @case ('done') {
+        @if (result(); as r) {
+          <p-message severity="success" [text]="'import.doneText' | t" />
+          <div class="summary" data-testid="import-summary" role="status">
+            <span><strong>{{ r.total }}</strong> {{ 'import.count.total' | t }}</span>
+            <span><strong>{{ r.created }}</strong> {{ 'import.count.created' | t }}</span>
+            <span><strong>{{ r.updated }}</strong> {{ 'import.count.updated' | t }}</span>
+            <span><strong>{{ r.unchanged }}</strong> {{ 'import.count.unchanged' | t }}</span>
+          </div>
+          <div class="form-actions">
+            <p-button [label]="'import.another' | t" severity="secondary" [text]="true" (onClick)="restart()" />
+            <a class="p-button" [routerLink]="['/assets']" [queryParams]="{ type: typeKey() }">
+              {{ 'import.showAssets' | t }}
+            </a>
+          </div>
+        }
+      }
+    }
+  </div>
+</section>

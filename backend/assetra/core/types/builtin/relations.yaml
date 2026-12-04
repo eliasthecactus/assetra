@@ -1,0 +1,24 @@
+# Direction convention: "from" depends on "to" (impact analysis and protection inheritance follow it).
+depends_on:
+  name: depends on
+  inverse_name: is required by
+  propagates_protection: true
+runs_on:
+  name: runs on
+  inverse_name: runs
+  propagates_protection: true
+uses:
+  name: uses
+  inverse_name: is used by
+  propagates_protection: true
+connects_to:
+  name: connects to
+  inverse_name: is connected from
+part_of:
+  name: is part of
+  inverse_name: contains
+  cardinality: many_to_one
+supplied_by:
+  name: is supplied by
+  inverse_name: supplies
+  to_types: [supplier]

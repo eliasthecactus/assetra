@@ -1,0 +1,95 @@
+<a class="skip-link" href="#main">{{ 'shell.skipToContent' | t }}</a>
+<div class="layout" [class.nav-open]="navOpen()">
+  <header class="topbar">
+    <p-button
+      class="nav-toggle"
+      icon="pi pi-bars"
+      [text]="true"
+      [ariaLabel]="'shell.toggleNavigation' | t"
+      [attr.aria-expanded]="navOpen()"
+      (onClick)="navOpen.set(!navOpen())"
+    />
+    <a routerLink="/assets" class="brand" aria-label="Assetra">
+      <i class="pi pi-box" aria-hidden="true"></i><span>Assetra</span>
+    </a>
+    <button type="button" class="search-trigger" (click)="paletteOpen.set(true)" data-testid="open-palette">
+      <i class="pi pi-search" aria-hidden="true"></i>
+      <span class="grow">{{ 'shell.search' | t }}</span>
+      <kbd>Ctrl</kbd><kbd>K</kbd>
+    </button>
+    <div class="spacer row">
+      <p-select
+        [options]="langs"
+        optionLabel="label"
+        optionValue="value"
+        [ngModel]="i18n.lang()"
+        (ngModelChange)="i18n.setLang($event)"
+        [ariaLabel]="'shell.language' | t"
+        size="small"
+      />
+      <p-button
+        [icon]="theme.dark() ? 'pi pi-sun' : 'pi pi-moon'"
+        [text]="true"
+        [rounded]="true"
+        [ariaLabel]="(theme.dark() ? 'shell.lightMode' : 'shell.darkMode') | t"
+        [pTooltip]="(theme.dark() ? 'shell.lightMode' : 'shell.darkMode') | t"
+        tooltipPosition="bottom"
+        (onClick)="theme.toggle()"
+      />
+      <p-button
+        [label]="session.me()?.display_name ?? ''"
+        icon="pi pi-user"
+        [text]="true"
+        (onClick)="menu.toggle($event)"
+        [ariaLabel]="'shell.userMenu' | t"
+        aria-haspopup="menu"
+        data-testid="user-menu"
+      />
+      <p-menu #menu [model]="userMenu()" [popup]="true" appendTo="body" />
+    </div>
+  </header>
+
+  <nav class="sidebar" [attr.aria-label]="'shell.mainNavigation' | t">
+    <ul>
+      @for (item of main(); track item.route) {
+        <li>
+          <a [routerLink]="item.route" routerLinkActive="active" ariaCurrentWhenActive="page">
+            <i [class]="item.icon" aria-hidden="true"></i>{{ item.label }}
+          </a>
+        </li>
+      }
+    </ul>
+    @if (moduleItems().length) {
+      <h2 class="section">{{ 'nav.modulesSection' | t }}</h2>
+      <ul>
+        @for (item of moduleItems(); track item.route) {
+          <li>
+            <a [routerLink]="item.route" routerLinkActive="active" ariaCurrentWhenActive="page">
+              <i [class]="item.icon" aria-hidden="true"></i>{{ item.label }}
+            </a>
+          </li>
+        }
+      </ul>
+    }
+    @if (admin().length) {
+      <h2 class="section">{{ 'nav.adminSection' | t }}</h2>
+      <ul>
+        @for (item of admin(); track item.route) {
+          <li>
+            <a [routerLink]="item.route" routerLinkActive="active" ariaCurrentWhenActive="page">
+              <i [class]="item.icon" aria-hidden="true"></i>{{ item.label }}
+            </a>
+          </li>
+        }
+      </ul>
+    }
+  </nav>
+  <div class="backdrop" (click)="navOpen.set(false)" aria-hidden="true"></div>
+
+  <main id="main" class="content" tabindex="-1">
+    <router-outlet />
+  </main>
+</div>
+
+<app-command-palette [(visible)]="paletteOpen" />
+<app-reauth-dialog />

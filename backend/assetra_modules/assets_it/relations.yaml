@@ -1,0 +1,8 @@
+# Direction convention: "from" depends on "to".
+member_of:
+  name: is member of
+  inverse_name: has member
+  from_types: [hypervisor_host]
+  to_types: [hypervisor_cluster]
+  cardinality: many_to_one
+  propagates_protection: false

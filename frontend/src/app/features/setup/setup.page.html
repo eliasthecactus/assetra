@@ -1,0 +1,365 @@
+<main class="auth-page">
+  <section class="auth-card wide panel" aria-labelledby="setup-title">
+    <header class="auth-head">
+      <span class="brand"><i class="pi pi-box" aria-hidden="true"></i> Assetra</span>
+      <select
+        class="lang p-inputtext"
+        [attr.aria-label]="'shell.language' | t"
+        [value]="i18n.lang()"
+        (change)="i18n.setLang($any($event.target).value)"
+      >
+        @for (l of langs; track l.value) {
+          <option [value]="l.value">{{ l.label }}</option>
+        }
+      </select>
+    </header>
+    <h1 id="setup-title">{{ 'setup.title' | t }}</h1>
+
+    @if (step() !== 'loading' && step() !== 'locked') {
+      <nav [attr.aria-label]="'setup.progress' | t">
+        <ol class="steps">
+          @for (s of steps; track s.step; let i = $index) {
+            <li
+              [class.done]="i < stepIndex()"
+              [class.current]="i === stepIndex()"
+              [attr.aria-current]="i === stepIndex() ? 'step' : null"
+            >
+              {{ s.label | t }}
+            </li>
+          }
+        </ol>
+      </nav>
+    }
+
+    @if (error()) {
+      <p-message severity="error" data-testid="setup-error">{{ error() }}</p-message>
+    }
+
+    @switch (step()) {
+      @case ('loading') {
+        <p class="muted">{{ 'common.loading' | t }}</p>
+      }
+
+      @case ('locked') {
+        <h2 #heading tabindex="-1">{{ 'setup.lockedTitle' | t }}</h2>
+        <p>{{ 'setup.lockedText' | t }}</p>
+        <a routerLink="/login" class="p-button p-component">{{ 'setup.toLogin' | t }}</a>
+      }
+
+      @case ('token') {
+        <form class="stack" (ngSubmit)="tokenNext()" data-testid="setup-token-step">
+          <h2 #heading tabindex="-1">{{ 'setup.steps.token' | t }}</h2>
+          <p class="muted">{{ 'setup.tokenIntro' | t }}</p>
+          <div class="field">
+            <label for="setup-token" class="required">{{ 'setup.token' | t }}</label>
+            <input
+              pInputText
+              id="setup-token"
+              name="token"
+              class="mono"
+              [(ngModel)]="token"
+              autocomplete="off"
+              spellcheck="false"
+              required
+              [invalid]="!!errors()['setup_token']"
+              aria-describedby="setup-token-help setup-token-error"
+              [fluid]="true"
+              data-testid="setup-token"
+            />
+            <span class="help" id="setup-token-help">{{ 'setup.tokenHelp' | t }}</span>
+            @if (errors()['setup_token']) {
+              <span class="error-text" id="setup-token-error" role="alert">{{ errors()['setup_token'] }}</span>
+            }
+          </div>
+          <div class="form-actions">
+            <p-button type="submit" [label]="'common.next' | t" icon="pi pi-arrow-right" iconPos="right" data-testid="setup-next" />
+          </div>
+        </form>
+      }
+
+      @case ('admin') {
+        <form class="stack" (ngSubmit)="createAdmin()" data-testid="setup-admin-step">
+          <h2 #heading tabindex="-1">{{ 'setup.steps.admin' | t }}</h2>
+          <p class="muted">{{ 'setup.adminIntro' | t }}</p>
+          <div class="form-grid">
+            <div class="field">
+              <label for="setup-username" class="required">{{ 'login.username' | t }}</label>
+              <input
+                pInputText
+                id="setup-username"
+                name="username"
+                [(ngModel)]="username"
+                autocomplete="username"
+                required
+                [invalid]="!!errors()['username']"
+                [attr.aria-describedby]="errors()['username'] ? 'setup-username-error' : null"
+                data-testid="setup-username"
+              />
+              @if (errors()['username']) {
+                <span class="error-text" id="setup-username-error" role="alert">{{ errors()['username'] }}</span>
+              }
+            </div>
+            <div class="field">
+              <label for="setup-display-name" class="required">{{ 'setup.displayName' | t }}</label>
+              <input
+                pInputText
+                id="setup-display-name"
+                name="display_name"
+                [(ngModel)]="displayName"
+                autocomplete="name"
+                required
+                [invalid]="!!errors()['display_name']"
+                [attr.aria-describedby]="errors()['display_name'] ? 'setup-display-name-error' : null"
+                data-testid="setup-display-name"
+              />
+              @if (errors()['display_name']) {
+                <span class="error-text" id="setup-display-name-error" role="alert">{{ errors()['display_name'] }}</span>
+              }
+            </div>
+            <div class="field wide">
+              <label for="setup-email">{{ 'setup.email' | t }} ({{ 'common.optional' | t }})</label>
+              <input
+                pInputText
+                id="setup-email"
+                name="email"
+                type="email"
+                [(ngModel)]="email"
+                autocomplete="email"
+                [invalid]="!!errors()['email']"
+              />
+              @if (errors()['email']) {
+                <span class="error-text" id="setup-email-error" role="alert">{{ errors()['email'] }}</span>
+              }
+            </div>
+            <div class="field">
+              <label for="setup-password" class="required">{{ 'login.password' | t }}</label>
+              <p-password
+                inputId="setup-password"
+                name="password"
+                [(ngModel)]="password"
+                [feedback]="false"
+                [toggleMask]="true"
+                autocomplete="new-password"
+                [invalid]="!!errors()['password']"
+                [fluid]="true"
+                aria-describedby="setup-password-help"
+                data-testid="setup-password"
+              />
+              <span class="help" id="setup-password-help">{{ 'setup.passwordHelp' | t: { n: minPassword } }}</span>
+              @if (errors()['password']) {
+                <span class="error-text" id="setup-password-error" role="alert">{{ errors()['password'] }}</span>
+              }
+            </div>
+            <div class="field">
+              <label for="setup-password-repeat" class="required">{{ 'setup.passwordRepeat' | t }}</label>
+              <p-password
+                inputId="setup-password-repeat"
+                name="password_repeat"
+                [(ngModel)]="passwordRepeat"
+                [feedback]="false"
+                [toggleMask]="true"
+                autocomplete="new-password"
+                [invalid]="!!errors()['password_repeat']"
+                [fluid]="true"
+                data-testid="setup-password-repeat"
+              />
+              @if (errors()['password_repeat'] || passwordError()) {
+                <span class="error-text" id="setup-password-repeat-error" role="alert">{{ errors()['password_repeat'] || passwordError() }}</span>
+              }
+            </div>
+          </div>
+          <div class="form-actions">
+            <p-button type="button" [label]="'common.back' | t" severity="secondary" [text]="true" (onClick)="go('token')" />
+            <p-button type="submit" [label]="'common.next' | t" icon="pi pi-arrow-right" iconPos="right" [loading]="busy()" data-testid="setup-next" />
+          </div>
+        </form>
+      }
+
+      @case ('totp') {
+        <form class="stack" (ngSubmit)="verify()" data-testid="setup-totp-step">
+          <h2 #heading tabindex="-1">{{ 'setup.steps.totp' | t }}</h2>
+          <p class="muted">{{ 'setup.totpIntro' | t }}</p>
+          @if (enrolment(); as e) {
+            <div class="totp">
+              <app-qr-code [value]="e.otpauth_uri" [label]="'setup.qrLabel' | t" [size]="200" />
+              <div class="stack grow">
+                <span class="label">{{ 'setup.secret' | t }}</span>
+                <div class="secret-once">
+                  <span class="mono secret grow" data-testid="setup-totp-secret" [attr.data-secret]="e.secret">{{ formattedSecret() }}</span>
+                  <app-copy-button [value]="e.secret" [label]="'setup.copySecret' | t" />
+                </div>
+                <div class="field">
+                  <label for="setup-code" class="required">{{ 'login.code' | t }}</label>
+                  <input
+                    pInputText
+                    id="setup-code"
+                    name="code"
+                    class="mono"
+                    [(ngModel)]="code"
+                    inputmode="numeric"
+                    autocomplete="one-time-code"
+                    maxlength="8"
+                    required
+                    [invalid]="!!errors()['code']"
+                    [attr.aria-describedby]="errors()['code'] ? 'setup-code-error' : null"
+                    data-testid="setup-code"
+                  />
+                  @if (errors()['code']) {
+                    <span class="error-text" id="setup-code-error" role="alert">{{ errors()['code'] }}</span>
+                  }
+                </div>
+              </div>
+            </div>
+          }
+          <div class="form-actions">
+            <p-button type="button" [label]="'common.back' | t" severity="secondary" [text]="true" (onClick)="go('admin')" />
+            <p-button type="submit" [label]="'setup.verify' | t" icon="pi pi-check" [loading]="busy()" data-testid="setup-next" />
+          </div>
+        </form>
+      }
+
+      @case ('signin') {
+        <form class="stack" (ngSubmit)="signIn()" data-testid="setup-signin-step">
+          <h2 #heading tabindex="-1">{{ 'setup.signinTitle' | t }}</h2>
+          <p class="muted">{{ 'setup.signinIntro' | t }}</p>
+          <div class="field">
+            <label for="setup-signin-user">{{ 'login.username' | t }}</label>
+            <input pInputText id="setup-signin-user" name="user" [(ngModel)]="signinUser" autocomplete="username" required />
+          </div>
+          <div class="field">
+            <label for="setup-signin-password">{{ 'login.password' | t }}</label>
+            <p-password
+              inputId="setup-signin-password"
+              name="password"
+              [(ngModel)]="signinPassword"
+              [feedback]="false"
+              [toggleMask]="true"
+              autocomplete="current-password"
+              [fluid]="true"
+            />
+          </div>
+          <div class="field">
+            <label for="setup-signin-code">{{ 'login.code' | t }}</label>
+            <input
+              pInputText
+              id="setup-signin-code"
+              name="code"
+              class="mono"
+              [(ngModel)]="signinCode"
+              inputmode="numeric"
+              autocomplete="one-time-code"
+              maxlength="8"
+              required
+            />
+          </div>
+          <div class="form-actions">
+            <p-button type="submit" [label]="'login.submit' | t" icon="pi pi-sign-in" [loading]="busy()" />
+          </div>
+        </form>
+      }
+
+      @case ('configure') {
+        <form class="stack" (ngSubmit)="saveConfig()" data-testid="setup-configure-step">
+          <h2 #heading tabindex="-1">{{ 'setup.steps.configure' | t }}</h2>
+          <div class="field">
+            <label for="setup-base-url" class="required">{{ 'setup.baseUrl' | t }}</label>
+            <input
+              pInputText
+              id="setup-base-url"
+              name="base_url"
+              type="url"
+              class="mono"
+              [(ngModel)]="baseUrl"
+              required
+              [invalid]="!!errors()['base_url']"
+              aria-describedby="setup-base-url-help"
+              [fluid]="true"
+              data-testid="setup-base-url"
+            />
+            <span class="help" id="setup-base-url-help">{{ 'setup.baseUrlHelp' | t }}</span>
+            @if (errors()['base_url']) {
+              <span class="error-text" role="alert">{{ errors()['base_url'] }}</span>
+            }
+          </div>
+          <fieldset class="group">
+            <legend>{{ 'setup.modules' | t }}</legend>
+            <p class="muted small">{{ 'setup.modulesHelp' | t }}</p>
+            <ul class="modules">
+              @for (m of modules(); track m.id) {
+                <li class="module">
+                  <p-checkbox
+                    [inputId]="'setup-module-' + m.id"
+                    [binary]="true"
+                    [ngModel]="isSelected(m.id)"
+                    (ngModelChange)="toggleModule(m.id, $event)"
+                    [name]="'module-' + m.id"
+                    [attr.data-testid]="'setup-module-' + m.id"
+                  />
+                  <div class="module-text">
+                    <label [for]="'setup-module-' + m.id">{{ m.name }} <span class="muted small mono">{{ m.version }}</span></label>
+                    <span class="small">{{ m.description }}</span>
+                    @if (depNames(m)) {
+                      <span class="muted small">{{ 'setup.requires' | t: { modules: depNames(m) } }}</span>
+                    }
+                  </div>
+                </li>
+              } @empty {
+                <li class="muted">{{ 'setup.noModules' | t }}</li>
+              }
+            </ul>
+          </fieldset>
+          <div class="form-actions">
+            <p-button type="submit" [label]="'common.next' | t" icon="pi pi-arrow-right" iconPos="right" [loading]="busy()" data-testid="setup-next" />
+          </div>
+        </form>
+      }
+
+      @case ('oidc') {
+        <section class="stack" data-testid="setup-oidc-step">
+          <h2 #heading tabindex="-1">{{ 'setup.steps.oidc' | t }}</h2>
+          <p class="muted">{{ 'setup.oidcIntro' | t }}</p>
+          @if (sources().length) {
+            <ul>
+              @for (s of sources(); track s.id) {
+                <li>
+                  <strong>{{ s.name }}</strong> <span class="muted small">({{ s.preset }}, {{ s.issuer }})</span>
+                </li>
+              }
+            </ul>
+          }
+          @if (addingSource()) {
+            <app-auth-source-form (saved)="sourceSaved($event)" (cancelled)="addingSource.set(false)" />
+          } @else {
+            <div class="form-actions">
+              <p-button
+                [label]="'setup.addSource' | t"
+                icon="pi pi-plus"
+                severity="secondary"
+                [outlined]="true"
+                (onClick)="addingSource.set(true)"
+                data-testid="setup-add-source"
+              />
+              <p-button
+                [label]="(sources().length ? 'setup.complete' : 'setup.skipAndComplete') | t"
+                icon="pi pi-check"
+                [loading]="busy()"
+                (onClick)="complete()"
+                data-testid="setup-complete"
+              />
+            </div>
+          }
+        </section>
+      }
+
+      @case ('done') {
+        <section class="stack" data-testid="setup-done">
+          <h2 #heading tabindex="-1">{{ 'setup.doneTitle' | t }}</h2>
+          <p>{{ 'setup.doneText' | t }}</p>
+          <div class="form-actions">
+            <p-button [label]="'setup.openAssetra' | t" icon="pi pi-arrow-right" iconPos="right" (onClick)="finish()" data-testid="setup-finish" />
+          </div>
+        </section>
+      }
+    }
+  </section>
+</main>

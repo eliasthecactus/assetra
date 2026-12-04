@@ -1,0 +1,12 @@
+# Direction convention: "from" depends on "to".
+in_prefix:
+  name: is in prefix
+  inverse_name: contains address
+  from_types: [ip_address]
+  to_types: [prefix]
+  cardinality: many_to_one
+assigned_to:
+  name: is assigned to
+  inverse_name: has address
+  from_types: [ip_address]
+  propagates_protection: false

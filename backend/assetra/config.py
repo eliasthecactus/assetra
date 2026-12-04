@@ -1,0 +1,107 @@
+"""Process configuration from environment variables.
+
+Secrets support a ``<NAME>_FILE`` variant (Docker/Kubernetes secrets). Everything else
+(auth sources, modules, roles) lives in the database and is managed through the admin API.
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+import secrets
+from functools import lru_cache
+from pathlib import Path
+from typing import Annotated
+from urllib.parse import urlsplit
+
+from pydantic import Field, SecretStr, field_validator
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+from sqlalchemy.engine import make_url
+
+log = logging.getLogger(__name__)
+
+_FILE_VARIANTS = ("DATABASE_PASSWORD", "ASSETRA_SECRET_KEY")
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(extra="ignore", populate_by_name=True)
+
+    database_url: str = Field("sqlite+aiosqlite:///./data/assetra.db", alias="DATABASE_URL")
+    database_password: SecretStr | None = Field(None, alias="DATABASE_PASSWORD")
+    secret_key: SecretStr | None = Field(None, alias="ASSETRA_SECRET_KEY")
+    base_url: str = Field("http://localhost:8000", alias="ASSETRA_BASE_URL")
+    data_dir: Path = Field(Path("./data"), alias="ASSETRA_DATA_DIR")
+    static_dir: Path | None = Field(None, alias="ASSETRA_STATIC_DIR")
+    trusted_proxies: Annotated[list[str], NoDecode] = Field(
+        default_factory=list, alias="ASSETRA_TRUSTED_PROXIES"
+    )
+    log_level: str = Field("INFO", alias="ASSETRA_LOG_LEVEL")
+    log_json: bool = Field(True, alias="ASSETRA_LOG_JSON")
+    metrics_enabled: bool = Field(False, alias="ASSETRA_METRICS")
+    session_idle_minutes: int = Field(60, alias="ASSETRA_SESSION_IDLE_MINUTES")
+    session_absolute_hours: int = Field(12, alias="ASSETRA_SESSION_ABSOLUTE_HOURS")
+    reauth_window_minutes: int = Field(10, alias="ASSETRA_REAUTH_WINDOW_MINUTES")
+    max_import_bytes: int = Field(20 * 1024 * 1024, alias="ASSETRA_MAX_IMPORT_BYTES")
+    run_migrations_on_start: bool = Field(True, alias="ASSETRA_MIGRATE_ON_START")
+
+    @field_validator("trusted_proxies", mode="before")
+    @classmethod
+    def _split_proxies(cls, v: object) -> object:
+        if isinstance(v, str):
+            return [p.strip() for p in v.split(",") if p.strip()]
+        return v
+
+    @property
+    def cookie_secure(self) -> bool:
+        return urlsplit(self.base_url).scheme == "https"
+
+    @property
+    def is_sqlite(self) -> bool:
+        return self.database_url.startswith("sqlite")
+
+    def effective_database_url(self) -> str:
+        """DATABASE_URL with DATABASE_PASSWORD injected (never logged)."""
+        url = make_url(self.database_url)
+        if self.database_password is not None:
+            url = url.set(password=self.database_password.get_secret_value())
+        if url.get_backend_name() == "sqlite" and url.database and url.database != ":memory:":
+            Path(url.database).parent.mkdir(parents=True, exist_ok=True)
+        return url.render_as_string(hide_password=False)
+
+    def secret_key_bytes(self) -> bytes:
+        if self.secret_key is None:
+            raise RuntimeError("secret key not loaded; call ensure_secret_key() first")
+        return self.secret_key.get_secret_value().encode()
+
+    def ensure_secret_key(self) -> None:
+        """Use ASSETRA_SECRET_KEY, or generate and persist one under the data dir (standalone mode)."""
+        if self.secret_key is not None:
+            return
+        key_file = self.data_dir / "secret_key"
+        if key_file.exists():
+            self.secret_key = SecretStr(key_file.read_text().strip())
+            return
+        self.data_dir.mkdir(parents=True, exist_ok=True)
+        key = secrets.token_urlsafe(48)
+        key_file.write_text(key)
+        key_file.chmod(0o600)
+        log.warning(
+            "ASSETRA_SECRET_KEY not set; generated %s. Back this key up separately from the database.",
+            key_file,
+        )
+        self.secret_key = SecretStr(key)
+
+
+def _apply_file_variants() -> None:
+    for name in _FILE_VARIANTS:
+        path = os.environ.get(f"{name}_FILE")
+        if path and name not in os.environ:
+            os.environ[name] = Path(path).read_text().strip()
+
+
+@lru_cache
+def get_settings() -> Settings:
+    _apply_file_variants()
+    settings = Settings()
+    settings.ensure_secret_key()
+    return settings

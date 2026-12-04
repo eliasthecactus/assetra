@@ -1,0 +1,68 @@
+types:
+  - key: software
+    name: Software
+    description: Software systems and services.
+    icon: th
+    abstract: true
+    fields:
+      vendor: { type: string, label: Vendor }
+      software_version: { type: string, label: Version }
+
+  - key: application
+    name: Application
+    parent: software
+    icon: window-maximize
+    fields:
+      hosting: { type: enum, label: Hosting, values: [on_prem, saas, paas, iaas, hybrid] }
+      url: { type: url, label: URL }
+      sso: { type: bool, label: Single sign-on }
+      sso_protocol: { type: enum, label: SSO protocol, values: [OIDC, SAML, LDAP, Kerberos, none] }
+      users: { type: int, label: Number of users, min: 0 }
+      allowed_sources:
+        type: cidr
+        many: true
+        label: Allowed sources
+        help: IP addresses and prefixes allowed to reach the application (IPs are stored as /32 or /128).
+        sensitivity: confidential
+        group: Access
+
+  - key: interface
+    name: Interface
+    description: Technical interfaces between systems.
+    icon: link
+    abstract: true
+
+  - key: api_endpoint
+    name: API endpoint
+    parent: interface
+    icon: code
+    fields:
+      base_url: { type: url, label: Base URL, required: true }
+      auth_method: { type: enum, label: Authentication, values: [none, api_key, basic, oauth2, oidc, mtls, other] }
+      api_owner: { type: principal_ref, label: Technical owner }
+      public: { type: bool, label: Reachable from the internet }
+      allowed_sources:
+        type: cidr
+        many: true
+        label: IP allowlist
+        help: IP addresses and prefixes allowed to call the API (IPs are stored as /32 or /128).
+        sensitivity: confidential
+        group: Access
+
+  - key: commercial
+    name: Commercial
+    description: Licences and contracts.
+    icon: file
+    abstract: true
+    statuses: [planned, active, expiring, terminated, expired]
+
+  - key: licence
+    name: Software licence / contract
+    parent: commercial
+    icon: id-card
+    fields:
+      licence_vendor: { type: string, label: Vendor }
+      seats: { type: int, label: Seats, min: 0 }
+      end_date: { type: date, label: End date, notify_before_days: 60 }
+      cost: { type: money, label: Annual cost }
+      contract_reference: { type: string, label: Contract reference }

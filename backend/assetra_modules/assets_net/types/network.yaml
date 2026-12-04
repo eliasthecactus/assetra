@@ -1,0 +1,28 @@
+types:
+  - key: network_object
+    name: Network object
+    description: Addressing objects of the network.
+    icon: share-alt
+    abstract: true
+    statuses: [planned, reserved, active, deprecated, retired]
+    fields:
+      dns_name: { type: fqdn, label: DNS name }
+
+  - key: ip_address
+    name: IP address
+    parent: network_object
+    icon: hashtag
+    fields:
+      address: { type: ip, label: Address, required: true, unique: true }
+      assignment: { type: enum, label: Assignment, values: [static, dhcp, reserved, anycast, vip] }
+      mac_address: { type: mac, label: MAC address }
+
+  - key: prefix
+    name: Prefix / subnet
+    parent: network_object
+    icon: th-large
+    fields:
+      cidr: { type: cidr, label: CIDR, required: true, unique: true }
+      vlan: { type: int, label: VLAN, min: 1, max: 4094 }
+      zone: { type: enum, label: Zone, values: [DMZ, OT, client, server, management, guest, other] }
+      gateway: { type: ip, label: Gateway }

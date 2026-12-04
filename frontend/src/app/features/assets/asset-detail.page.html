@@ -1,0 +1,226 @@
+<section class="page">
+  @if (loading() && !asset()) {
+    <p class="muted">{{ 'common.loading' | t }}</p>
+  } @else if (notFound()) {
+    <div class="empty">
+      <h1>{{ 'assets.notFound' | t }}</h1>
+      <a routerLink="/assets">{{ 'assets.backToList' | t }}</a>
+    </div>
+  } @else if (loadError()) {
+    <p-message severity="error">{{ loadError() }}</p-message>
+    <div><p-button [label]="'common.retry' | t" icon="pi pi-refresh" (onClick)="load(id())" /></div>
+  } @else if (asset(); as a) {
+    <nav class="small" [attr.aria-label]="'assets.breadcrumb' | t">
+      <a [routerLink]="['/assets']">{{ 'nav.assets' | t }}</a>
+      <span aria-hidden="true"> / </span>
+      <a [routerLink]="['/assets']" [queryParams]="{ type: a.type_key }">{{ a.type_name || catalog.typeName(a.type_key) }}</a>
+    </nav>
+    <header class="page-header">
+      <div class="title">
+        <i [class]="iconClass(type()?.icon) + ' muted'" aria-hidden="true"></i>
+        <h1 data-testid="asset-title">{{ a.name }}</h1>
+        <div class="head-meta">
+          <p-tag [value]="i18n.status(a.status)" severity="secondary" data-testid="asset-status" />
+          @if (a.criticality) {
+            <p-tag [value]="i18n.criticality(a.criticality)" [severity]="criticalitySeverity(a.criticality)" />
+          }
+          @if (a.deleted_at) {
+            <p-tag [value]="'assets.deletedTag' | t" severity="danger" />
+          }
+        </div>
+      </div>
+      <div class="actions">
+        @if (!a.deleted_at) {
+          <a *can="'assets:write'" class="p-button p-component" [routerLink]="['/assets', a.id, 'edit']" data-testid="asset-edit">
+            <i class="pi pi-pencil" aria-hidden="true"></i><span>{{ 'common.edit' | t }}</span>
+          </a>
+          <p-button
+            *can="'assets:delete'"
+            [label]="'common.delete' | t"
+            icon="pi pi-trash"
+            severity="danger"
+            [outlined]="true"
+            (onClick)="deleteOpen.set(true)"
+            data-testid="asset-delete"
+          />
+        } @else {
+          <p-button
+            *can="'assets:delete'"
+            [label]="'assets.restore' | t"
+            icon="pi pi-replay"
+            [loading]="busy()"
+            (onClick)="restore()"
+            data-testid="asset-restore"
+          />
+          <p-button
+            *can="'assets:purge'"
+            [label]="'assets.purge' | t"
+            icon="pi pi-times-circle"
+            severity="danger"
+            [outlined]="true"
+            (onClick)="purge()"
+          />
+        }
+      </div>
+    </header>
+
+    @if (a.deleted_at) {
+      <p-message severity="warn">{{ 'assets.deletedBanner' | t: { at: i18n.dateTime(a.deleted_at) } }}</p-message>
+    }
+
+    @if (a.tags.length) {
+      <div class="tags" [attr.aria-label]="'assets.col.tags' | t" role="list">
+        @for (tag of a.tags; track tag.id) {
+          <a role="listitem" [routerLink]="['/assets']" [queryParams]="{ tag: tag.name }">
+            <span class="tag-dot" [style.background]="tag.colour"></span>{{ tag.name }}
+          </a>
+        }
+      </div>
+    }
+
+    <p-tabs [value]="activeTab()" (valueChange)="selectTab($event)">
+      <p-tablist>
+        <p-tab value="attributes" data-testid="tab-attributes">{{ 'assets.tabs.attributes' | t }}</p-tab>
+        <p-tab value="relations" data-testid="tab-relations">{{ 'assets.tabs.relations' | t }}</p-tab>
+        <p-tab value="impact" data-testid="tab-impact">{{ 'assets.tabs.impact' | t }}</p-tab>
+        @if (showHistory()) {
+          <p-tab value="history" data-testid="tab-history">{{ 'assets.tabs.history' | t }}</p-tab>
+        }
+        @if (showProtection()) {
+          <p-tab value="protection" data-testid="tab-protection">{{ 'isms.tab' | t }}</p-tab>
+        }
+      </p-tablist>
+      <p-tabpanels>
+        <p-tabpanel value="attributes">
+          <div class="attr-groups">
+            <section class="panel">
+              <h2 class="panel-title">{{ 'assets.general' | t }}</h2>
+              <dl class="kv">
+                <dt>{{ 'assets.col.type' | t }}</dt>
+                <dd>
+                  <a *can="'types:read'; else plainType" [routerLink]="['/types']" [queryParams]="{ type: a.type_key }">{{
+                    a.type_name || catalog.typeName(a.type_key)
+                  }}</a>
+                  <ng-template #plainType>{{ a.type_name || catalog.typeName(a.type_key) }}</ng-template>
+                </dd>
+                <dt>{{ 'assets.col.status' | t }}</dt>
+                <dd>{{ i18n.status(a.status) }}<app-source-badge [source]="source('status')" /></dd>
+                <dt>{{ 'assets.col.owner' | t }}</dt>
+                <dd>
+                  @if (a.owner) {
+                    {{ a.owner.display_name }}
+                    @if (a.owner.email) {
+                      <span class="muted small">({{ a.owner.email }})</span>
+                    }
+                  } @else {
+                    <span class="muted">–</span>
+                  }
+                  <app-source-badge [source]="source('owner')" />
+                </dd>
+                <dt>{{ 'assets.col.orgUnit' | t }}</dt>
+                <dd>{{ a.org_unit?.name ?? '–' }}<app-source-badge [source]="source('org_unit')" /></dd>
+                <dt>{{ 'assets.col.location' | t }}</dt>
+                <dd>
+                  @if (a.location) {
+                    <a [routerLink]="['/assets', a.location.id]">{{ a.location.name }}</a>
+                  } @else {
+                    <span class="muted">–</span>
+                  }
+                  <app-source-badge [source]="source('location')" />
+                </dd>
+                <dt>{{ 'assets.col.criticality' | t }}</dt>
+                <dd>{{ a.criticality ? i18n.criticality(a.criticality) : '–' }}<app-source-badge [source]="source('criticality')" /></dd>
+                <dt>{{ 'assets.col.createdAt' | t }}</dt>
+                <dd>{{ i18n.dateTime(a.created_at) }}@if (a.created_by) { <span class="muted small">· {{ a.created_by }}</span> }</dd>
+                <dt>{{ 'assets.col.updatedAt' | t }}</dt>
+                <dd>{{ i18n.dateTime(a.updated_at) }}@if (a.updated_by) { <span class="muted small">· {{ a.updated_by }}</span> }</dd>
+                <dt>{{ 'common.version' | t }}</dt>
+                <dd class="mono">{{ a.version }}</dd>
+                <dt>ID</dt>
+                <dd class="mono small">{{ a.id }}</dd>
+              </dl>
+            </section>
+
+            @for (g of groups(); track g.key) {
+              <section class="panel">
+                <h2 class="panel-title">{{ g.label ?? ('assets.attributes' | t) }}</h2>
+                <dl class="kv">
+                  @for (f of g.fields; track f.name) {
+                    <dt>
+                      {{ label(f) }}
+                      @if (f.sensitivity === 'confidential') {
+                        <i class="pi pi-lock conf" [attr.aria-label]="'sensitivity.confidential' | t" [title]="'sensitivity.confidential' | t"></i>
+                      }
+                    </dt>
+                    <dd [attr.data-field]="f.name">
+                      <app-field-value [field]="f" [value]="a.attributes[f.name]" [redacted]="isRedacted(f.name)" />
+                      <app-source-badge [source]="source(f.name)" />
+                    </dd>
+                  }
+                </dl>
+              </section>
+            }
+
+            @if (orphanAttributes().length) {
+              <section class="panel">
+                <h2 class="panel-title">{{ 'assets.orphanAttributes' | t }}</h2>
+                <p class="muted small">{{ 'assets.orphanAttributesHint' | t }}</p>
+                <dl class="kv">
+                  @for (o of orphanAttributes(); track o.name) {
+                    <dt class="mono">{{ o.name }}</dt>
+                    <dd class="mono small">{{ o.value === null ? '–' : (o.value | json) }}</dd>
+                  }
+                </dl>
+              </section>
+            }
+          </div>
+        </p-tabpanel>
+        <p-tabpanel value="relations">
+          @if (activeTab() === 'relations') {
+            <app-relations-panel [asset]="a" [editable]="canWrite()" />
+          }
+        </p-tabpanel>
+        <p-tabpanel value="impact">
+          @if (activeTab() === 'impact') {
+            <app-impact-panel [assetId]="a.id" />
+          }
+        </p-tabpanel>
+        @if (showHistory()) {
+          <p-tabpanel value="history">
+            @if (activeTab() === 'history') {
+              <app-history-panel [assetId]="a.id" [revision]="historyRevision()" />
+            }
+          </p-tabpanel>
+        }
+        @if (showProtection()) {
+          <p-tabpanel value="protection">
+            @if (activeTab() === 'protection') {
+              <app-protection-panel [assetId]="a.id" />
+            }
+          </p-tabpanel>
+        }
+      </p-tabpanels>
+    </p-tabs>
+
+    <p-dialog
+      [visible]="deleteOpen()"
+      (visibleChange)="deleteOpen.set($event)"
+      [modal]="true"
+      [header]="'assets.deleteTitle' | t"
+      [style]="{ width: 'min(28rem, 95vw)' }"
+    >
+      <form class="stack" (ngSubmit)="doDelete()">
+        <p>{{ 'assets.deleteConfirm' | t: { name: a.name } }}</p>
+        <div class="field">
+          <label for="delete-reason">{{ 'common.reason' | t }}</label>
+          <input pInputText id="delete-reason" name="reason" [(ngModel)]="deleteReason" [fluid]="true" />
+          <span class="help">{{ 'common.reasonHint' | t }}</span>
+        </div>
+        <div class="form-actions">
+          <p-button type="button" [label]="'common.cancel' | t" severity="secondary" [text]="true" (onClick)="deleteOpen.set(false)" />
+          <p-button type="submit" [label]="'common.delete' | t" severity="danger" icon="pi pi-trash" [loading]="busy()" data-testid="asset-delete-confirm" />
+        </div>
+      </form>
+    </p-dialog>
+  }
+</section>

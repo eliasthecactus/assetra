@@ -1,0 +1,462 @@
+@let s = state();
+<section class="page">
+  <header class="page-header">
+    <div class="title">
+      <h1>{{ 'assets.title' | t }}</h1>
+      <span class="muted" aria-live="polite">{{ 'assets.count' | t: { n: total() } }}</span>
+    </div>
+    <div class="actions">
+      <a
+        *can="'assets:write'"
+        class="p-button p-component"
+        [routerLink]="['/assets/new']"
+        [queryParams]="s.type ? { type: s.type } : {}"
+        data-testid="asset-new"
+      >
+        <i class="pi pi-plus" aria-hidden="true"></i><span>{{ 'assets.new' | t }}</span>
+      </a>
+      <ng-container *can="'assets:export'">
+        <a class="p-button p-component p-button-secondary p-button-outlined" [href]="exportCsv()" download data-testid="asset-export-csv">
+          <i class="pi pi-download" aria-hidden="true"></i><span>CSV</span>
+        </a>
+        <a class="p-button p-component p-button-secondary p-button-outlined" [href]="exportJson()" download>
+          <i class="pi pi-download" aria-hidden="true"></i><span>JSON</span>
+        </a>
+      </ng-container>
+    </div>
+  </header>
+
+  <div class="toolbar panel" role="search" [attr.aria-label]="'assets.filters' | t">
+    <div class="row">
+      <span class="search grow">
+        <i class="pi pi-search" aria-hidden="true"></i>
+        <input
+          pInputText
+          type="search"
+          [attr.aria-label]="'assets.searchLabel' | t"
+          [placeholder]="'assets.searchPlaceholder' | t"
+          [value]="qText"
+          (input)="onSearchInput($any($event.target).value)"
+          data-testid="asset-search"
+          [fluid]="true"
+        />
+      </span>
+      <p-select
+        [options]="typeOptions()"
+        optionLabel="label"
+        optionValue="value"
+        [ngModel]="s.type"
+        (ngModelChange)="update({ type: $event ?? null, status: null, attrs: {} })"
+        [showClear]="true"
+        [filter]="true"
+        filterBy="label"
+        [placeholder]="'assets.allTypes' | t"
+        [ariaLabel]="'assets.col.type' | t"
+        data-testid="asset-type-filter"
+      />
+      <p-select
+        [options]="viewOptions()"
+        optionLabel="label"
+        optionValue="value"
+        [ngModel]="s.view"
+        (ngModelChange)="applyView($event ?? null)"
+        [showClear]="true"
+        [placeholder]="'assets.views.choose' | t"
+        [ariaLabel]="'assets.views.label' | t"
+      />
+      <button
+        pButton
+        type="button"
+        severity="secondary"
+        [outlined]="true"
+        [attr.aria-expanded]="filtersOpen()"
+        aria-controls="asset-filters"
+        (click)="filtersOpen.set(!filtersOpen())"
+        data-testid="asset-filters-toggle"
+      >
+        <i class="pi pi-filter" pButtonIcon aria-hidden="true"></i>
+        <span pButtonLabel>{{ 'assets.filters' | t }}{{ activeFilters() ? ' (' + activeFilters() + ')' : '' }}</span>
+      </button>
+      <p-multiselect
+        [options]="columnOptions()"
+        optionLabel="label"
+        optionValue="value"
+        [ngModel]="columnIds()"
+        (ngModelChange)="setColumns($event)"
+        [filter]="true"
+        [showToggleAll]="false"
+        [ariaLabel]="'assets.columns' | t"
+        [placeholder]="'assets.columns' | t"
+        selectedItemsLabel="{{ 'assets.columns' | t }}"
+        [maxSelectedLabels]="0"
+        dropdownIcon="pi pi-table"
+        styleClass="columns-picker"
+      />
+    </div>
+
+    @if (filtersOpen()) {
+      <div id="asset-filters" class="filters">
+        <div class="field">
+          <label for="f-status">{{ 'assets.col.status' | t }}</label>
+          <p-select
+            inputId="f-status"
+            [options]="statusOptions()"
+            optionLabel="label"
+            optionValue="value"
+            [ngModel]="s.status"
+            (ngModelChange)="update({ status: $event ?? null })"
+            [showClear]="true"
+            [placeholder]="'common.any' | t"
+          />
+        </div>
+        <div class="field">
+          <label for="f-criticality">{{ 'assets.col.criticality' | t }}</label>
+          <p-select
+            inputId="f-criticality"
+            [options]="criticalityOptions()"
+            optionLabel="label"
+            optionValue="value"
+            [ngModel]="s.criticality"
+            (ngModelChange)="update({ criticality: $event ?? null })"
+            [showClear]="true"
+            [placeholder]="'common.any' | t"
+          />
+        </div>
+        <div class="field">
+          <label for="f-org">{{ 'assets.col.orgUnit' | t }}</label>
+          <p-select
+            inputId="f-org"
+            [options]="orgUnitOptions()"
+            optionLabel="label"
+            optionValue="value"
+            [ngModel]="s.org_unit"
+            (ngModelChange)="update({ org_unit: $event ?? null })"
+            [showClear]="true"
+            [filter]="true"
+            [placeholder]="'common.any' | t"
+          />
+        </div>
+        <div class="field">
+          <label for="f-tag">{{ 'assets.col.tags' | t }}</label>
+          <p-select
+            inputId="f-tag"
+            [options]="tagOptions()"
+            optionLabel="label"
+            optionValue="value"
+            [ngModel]="s.tag"
+            (ngModelChange)="update({ tag: $event ?? null })"
+            [showClear]="true"
+            [filter]="true"
+            [placeholder]="'common.any' | t"
+          />
+        </div>
+        <div class="field">
+          <span class="label">{{ 'assets.col.owner' | t }}</span>
+          <div class="field-check">
+            <p-checkbox
+              inputId="f-mine"
+              [binary]="true"
+              [ngModel]="s.owner === 'me'"
+              (ngModelChange)="update({ owner: $event ? 'me' : null })"
+            />
+            <label for="f-mine">{{ 'assets.onlyMine' | t }}</label>
+          </div>
+          @if (s.owner && s.owner !== 'me') {
+            <span class="chip">
+              {{ 'assets.ownerIs' | t: { id: s.owner } }}
+              <button type="button" class="chip-x" [attr.aria-label]="'common.remove' | t" (click)="update({ owner: null })">×</button>
+            </span>
+          }
+        </div>
+        <div class="field">
+          <span class="label">{{ 'assets.deleted' | t }}</span>
+          <div class="field-check">
+            <p-checkbox
+              inputId="f-deleted"
+              [binary]="true"
+              [ngModel]="s.include_deleted"
+              (ngModelChange)="update({ include_deleted: $event })"
+            />
+            <label for="f-deleted">{{ 'assets.includeDeleted' | t }}</label>
+          </div>
+        </div>
+        @if (s.location) {
+          <div class="field">
+            <span class="label">{{ 'assets.col.location' | t }}</span>
+            <span class="chip">
+              {{ s.location }}
+              <button type="button" class="chip-x" [attr.aria-label]="'common.remove' | t" (click)="update({ location: null })">×</button>
+            </span>
+          </div>
+        }
+
+        <div class="field wide">
+          <span class="label" id="f-attr-label">{{ 'assets.attrFilter' | t }}</span>
+          <div class="row">
+            @for (c of attrChips(); track c.name) {
+              <span class="chip">
+                {{ c.label }} = {{ c.value }}
+                <button
+                  type="button"
+                  class="chip-x"
+                  [attr.aria-label]="'assets.removeFilter' | t: { name: c.label }"
+                  (click)="removeAttrFilter(c.name)"
+                >
+                  ×
+                </button>
+              </span>
+            }
+            <p-select
+              [options]="attrFieldOptions()"
+              optionLabel="label"
+              optionValue="value"
+              [(ngModel)]="attrField"
+              [filter]="true"
+              [placeholder]="'assets.attrField' | t"
+              [ariaLabel]="'assets.attrField' | t"
+            />
+            <input
+              pInputText
+              [(ngModel)]="attrValue"
+              [placeholder]="'assets.attrValue' | t"
+              [attr.aria-label]="'assets.attrValue' | t"
+              (keydown.enter)="addAttrFilter()"
+            />
+            <p-button icon="pi pi-plus" [ariaLabel]="'assets.addAttrFilter' | t" [outlined]="true" (onClick)="addAttrFilter()" />
+          </div>
+        </div>
+
+        <div class="field wide">
+          <label for="f-expr">{{ 'assets.filterExpression' | t }}</label>
+          <div class="row">
+            <input
+              pInputText
+              id="f-expr"
+              class="mono grow"
+              [(ngModel)]="filterText"
+              (keydown.enter)="applyFilterExpression()"
+              placeholder='type:laptop AND attr.encryption != "BitLocker"'
+              aria-describedby="f-expr-help f-expr-error"
+              [invalid]="!!filterError()"
+              data-testid="asset-filter-expression"
+            />
+            <p-button [label]="'common.apply' | t" [outlined]="true" (onClick)="applyFilterExpression()" />
+          </div>
+          <span class="help" id="f-expr-help">{{ 'assets.filterExpressionHelp' | t }}</span>
+          @if (filterError()) {
+            <span class="error-text" id="f-expr-error" role="alert">{{ filterError() }}</span>
+          }
+        </div>
+
+        <div class="form-actions wide">
+          <p-button [label]="'assets.resetFilters' | t" icon="pi pi-filter-slash" severity="secondary" [text]="true" (onClick)="resetFilters()" />
+          <p-button [label]="'assets.views.save' | t" icon="pi pi-bookmark" severity="secondary" [outlined]="true" (onClick)="openSaveView()" />
+          @if (ownView()) {
+            <p-button [label]="'assets.views.delete' | t" icon="pi pi-trash" severity="danger" [text]="true" (onClick)="deleteView()" />
+          }
+        </div>
+      </div>
+    }
+  </div>
+
+  @if (selection().length && canBulk()) {
+    <div class="bulkbar panel" role="region" [attr.aria-label]="'assets.bulk.title' | t">
+      <strong>{{ 'assets.bulk.selected' | t: { n: selection().length } }}</strong>
+      <p-button [label]="'assets.bulk.edit' | t" icon="pi pi-pencil" size="small" (onClick)="bulkError.set(null); bulkOpen.set(true)" data-testid="bulk-edit" />
+      <p-button
+        [label]="'assets.bulk.delete' | t"
+        icon="pi pi-trash"
+        size="small"
+        severity="danger"
+        [outlined]="true"
+        [loading]="bulkBusy()"
+        (onClick)="bulkDelete()"
+        data-testid="bulk-delete"
+      />
+      <p-button [label]="'assets.bulk.clear' | t" size="small" severity="secondary" [text]="true" (onClick)="selection.set([])" />
+    </div>
+  }
+
+  @if (loadError()) {
+    <p-message severity="error">{{ loadError() }}</p-message>
+  }
+
+  <p-table
+    [value]="items()"
+    dataKey="id"
+    [selection]="selection()"
+    (selectionChange)="selection.set($event)"
+    [loading]="loading()"
+    styleClass="dense"
+    [scrollable]="true"
+    [rowHover]="true"
+    data-testid="asset-table"
+  >
+    <ng-template #header>
+      <tr>
+        @if (canBulk()) {
+          <th scope="col" class="check-col"><p-tableHeaderCheckbox [ariaLabel]="'assets.bulk.selectAll' | t" /></th>
+        }
+        <th scope="col" [attr.aria-sort]="ariaSort('name')">
+          <button type="button" class="sort" (click)="sortBy('name')">
+            {{ 'common.name' | t }}
+            <i [class]="'pi ' + (s.sort === 'name' ? 'pi-sort-up' : s.sort === '-name' ? 'pi-sort-down' : 'pi-sort-alt muted')" aria-hidden="true"></i>
+          </button>
+        </th>
+        @for (c of columns(); track c.id) {
+          <th scope="col" [attr.aria-sort]="c.sort ? ariaSort(c.sort) : null">
+            @if (c.sort) {
+              <button type="button" class="sort" (click)="sortBy(c.sort)">
+                {{ c.translate ? (c.label | t) : c.label }}
+                <i
+                  [class]="'pi ' + (s.sort === c.sort ? 'pi-sort-up' : s.sort === '-' + c.sort ? 'pi-sort-down' : 'pi-sort-alt muted')"
+                  aria-hidden="true"
+                ></i>
+              </button>
+            } @else {
+              {{ c.translate ? (c.label | t) : c.label }}
+            }
+          </th>
+        }
+      </tr>
+    </ng-template>
+    <ng-template #body let-a>
+      <tr [class.deleted]="a.deleted_at">
+        @if (canBulk()) {
+          <td class="check-col"><p-tableCheckbox [value]="a" [ariaLabel]="'assets.bulk.selectRow' | t: { name: a.name }" /></td>
+        }
+        <td>
+          <a [routerLink]="['/assets', a.id]" class="name" data-testid="asset-link">
+            <i [class]="iconClass(catalog.type(a.type_key)?.icon)" aria-hidden="true"></i>{{ a.name }}
+          </a>
+          @if (a.deleted_at) {
+            <p-tag severity="danger" [value]="'assets.deletedTag' | t" />
+          }
+        </td>
+        @for (c of columns(); track c.id) {
+          <td>
+            @switch (c.id) {
+              @case ('type') {
+                {{ a.type_name || catalog.typeName(a.type_key) }}
+              }
+              @case ('status') {
+                {{ i18n.status(a.status) }}
+              }
+              @case ('owner') {
+                {{ a.owner?.display_name ?? '' }}
+              }
+              @case ('org_unit') {
+                {{ a.org_unit?.name ?? '' }}
+              }
+              @case ('location') {
+                @if (a.location) {
+                  <a [routerLink]="['/assets', a.location.id]">{{ a.location.name }}</a>
+                }
+              }
+              @case ('criticality') {
+                @if (a.criticality) {
+                  <p-tag [severity]="severity(a.criticality)" [value]="i18n.criticality(a.criticality)" />
+                }
+              }
+              @case ('tags') {
+                @for (tag of a.tags; track tag.id) {
+                  <span class="tag"><span class="tag-dot" [style.background]="tag.colour"></span>{{ tag.name }}</span>
+                }
+              }
+              @case ('updated_at') {
+                <span class="nowrap">{{ i18n.dateTime(a.updated_at) }}</span>
+              }
+              @case ('created_at') {
+                <span class="nowrap">{{ i18n.dateTime(a.created_at) }}</span>
+              }
+              @default {
+                @if (c.field) {
+                  <app-field-value [field]="c.field" [value]="attrValueOf(a, c)" [redacted]="isRedacted(a, c)" />
+                }
+              }
+            }
+          </td>
+        }
+      </tr>
+    </ng-template>
+    <ng-template #emptymessage>
+      <tr>
+        <td [attr.colspan]="columns().length + 2" class="empty">
+          {{ (loading() ? 'common.loading' : 'assets.empty') | t }}
+        </td>
+      </tr>
+    </ng-template>
+  </p-table>
+
+  <nav class="pager" [attr.aria-label]="'assets.paging' | t">
+    <span class="muted small" aria-live="polite">
+      {{ 'assets.range' | t: { from: rangeStart(), to: rangeEnd(), total: total() } }}
+    </span>
+    <span class="spacer"></span>
+    <label for="page-size" class="small muted">{{ 'assets.pageSize' | t }}</label>
+    <p-select
+      inputId="page-size"
+      [options]="pageSizes"
+      optionLabel="label"
+      optionValue="value"
+      [ngModel]="s.limit"
+      (ngModelChange)="update({ limit: $event }, true)"
+      size="small"
+    />
+    <p-button
+      icon="pi pi-chevron-left"
+      [text]="true"
+      [disabled]="pageIndex() === 0 || loading()"
+      [ariaLabel]="'common.previous' | t"
+      (onClick)="prevPage()"
+    />
+    <p-button
+      icon="pi pi-chevron-right"
+      [text]="true"
+      [disabled]="!hasMore() || loading()"
+      [ariaLabel]="'common.next' | t"
+      (onClick)="nextPage()"
+      data-testid="asset-next-page"
+    />
+  </nav>
+</section>
+
+<p-dialog
+  [visible]="saveViewOpen()"
+  (visibleChange)="saveViewOpen.set($event)"
+  [modal]="true"
+  [header]="'assets.views.save' | t"
+  [style]="{ width: 'min(28rem, 95vw)' }"
+>
+  <form class="stack" (ngSubmit)="saveView(!ownView())">
+    <div class="field">
+      <label for="view-name" class="required">{{ 'common.name' | t }}</label>
+      <input pInputText id="view-name" name="name" [(ngModel)]="viewName" required [fluid]="true" />
+    </div>
+    @if (canBulk()) {
+      <div class="field-check">
+        <p-checkbox inputId="view-shared" name="shared" [binary]="true" [(ngModel)]="viewShared" />
+        <label for="view-shared">{{ 'assets.views.shared' | t }}</label>
+      </div>
+    }
+    <div class="form-actions">
+      <p-button type="button" [label]="'common.cancel' | t" severity="secondary" [text]="true" (onClick)="saveViewOpen.set(false)" />
+      @if (ownView()) {
+        <p-button type="button" [label]="'assets.views.saveAsNew' | t" severity="secondary" [outlined]="true" (onClick)="saveView(true)" />
+      }
+      <p-button type="submit" [label]="(ownView() ? 'assets.views.update' : 'common.save') | t" [disabled]="!viewName.trim()" />
+    </div>
+  </form>
+</p-dialog>
+
+@if (bulkOpen()) {
+  <app-bulk-edit-dialog
+    [count]="selection().length"
+    [fields]="bulkFields()"
+    [statuses]="statusOptions()"
+    [busy]="bulkBusy()"
+    [error]="bulkError()"
+    (apply)="applyBulkEdit($event)"
+    (closed)="bulkOpen.set(false)"
+  />
+}

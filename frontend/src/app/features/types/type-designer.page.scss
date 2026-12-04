@@ -1,0 +1,45 @@
+.designer {
+  display: grid;
+  grid-template-columns: minmax(15rem, 20rem) minmax(0, 1fr);
+  gap: 1rem;
+  align-items: start;
+  padding-top: 0.5rem;
+}
+
+@media (max-width: 900px) {
+  .designer {
+    grid-template-columns: 1fr;
+  }
+}
+
+.tree-panel {
+  padding: 0.5rem;
+  max-height: calc(100vh - 12rem);
+  overflow: auto;
+}
+
+.content {
+  min-width: 0;
+}
+
+.node {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.35rem;
+  &.disabled-type {
+    opacity: 0.55;
+  }
+}
+
+.badge {
+  font-size: 0.7rem;
+  padding: 0 0.35rem;
+  border-radius: 999px;
+  background: var(--p-highlight-background);
+  color: var(--p-highlight-color);
+}
+
+:host ::ng-deep .type-disabled > .p-tree-node-content .p-tree-node-icon {
+  opacity: 0.55;
+}

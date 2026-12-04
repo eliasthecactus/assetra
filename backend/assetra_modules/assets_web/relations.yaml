@@ -1,0 +1,11 @@
+# Direction convention: "from" depends on "to".
+resolves_to:
+  name: resolves to
+  inverse_name: is resolved from
+  from_types: [domain]
+  propagates_protection: true
+secured_by:
+  name: is secured by
+  inverse_name: secures
+  to_types: [tls_certificate]
+  propagates_protection: true

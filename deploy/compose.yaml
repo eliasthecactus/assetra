@@ -1,0 +1,55 @@
+# Default production topology: Assetra + PostgreSQL.
+#   mkdir -p secrets
+#   openssl rand -base64 48 > secrets/secret_key     # back this up separately from the database
+#   openssl rand -base64 32 > secrets/db_password
+#   docker compose up -d && docker compose logs assetra | grep -i "setup token"
+# Put a TLS-terminating reverse proxy (Traefik, Caddy, nginx) in front and set ASSETRA_BASE_URL.
+
+name: assetra
+
+services:
+  assetra:
+    image: ghcr.io/assetra/assetra:1.0
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql+asyncpg://assetra@db/assetra
+      DATABASE_PASSWORD_FILE: /run/secrets/db_password
+      ASSETRA_SECRET_KEY_FILE: /run/secrets/secret_key
+      ASSETRA_BASE_URL: https://assetra.example.internal
+      # Proxy addresses whose X-Forwarded-* headers are trusted (comma separated IPs/CIDRs)
+      ASSETRA_TRUSTED_PROXIES: 172.16.0.0/12
+    ports: ["127.0.0.1:8000:8000"]
+    volumes: ["assetra-data:/data"]
+    secrets: [db_password, secret_key]
+    read_only: true
+    tmpfs: ["/tmp"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    depends_on:
+      db: { condition: service_healthy }
+
+  db:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: assetra
+      POSTGRES_DB: assetra
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_password
+    volumes: ["pg-data:/var/lib/postgresql/data"]
+    secrets: [db_password]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U assetra -d assetra"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+secrets:
+  db_password: { file: ./secrets/db_password }
+  secret_key: { file: ./secrets/secret_key }
+
+volumes:
+  assetra-data:
+  pg-data:

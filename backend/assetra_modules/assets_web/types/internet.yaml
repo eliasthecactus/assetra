@@ -1,0 +1,33 @@
+types:
+  - key: internet_asset
+    name: Internet asset
+    description: Publicly registered names and certificates.
+    icon: globe
+    abstract: true
+    statuses: [planned, active, expiring, expired, retired]
+
+  - key: domain
+    name: Domain
+    parent: internet_asset
+    icon: globe
+    fields:
+      domain_name: { type: fqdn, label: Domain name, required: true, unique: true }
+      registrar: { type: string, label: Registrar }
+      expires_on: { type: date, label: Expires on, notify_before_days: 30 }
+      auto_renew: { type: bool, label: Auto renew }
+      dnssec: { type: bool, label: DNSSEC }
+      nameservers: { type: fqdn, many: true, label: Name servers }
+
+  - key: tls_certificate
+    name: TLS certificate
+    parent: internet_asset
+    icon: lock
+    fields:
+      subject: { type: string, label: Subject, required: true }
+      sans: { type: string, many: true, label: Subject alternative names }
+      issuer: { type: string, label: Issuer }
+      valid_from: { type: datetime, label: Valid from }
+      valid_to: { type: datetime, label: Valid to, notify_before_days: 30 }
+      key_type: { type: enum, label: Key type, values: [RSA-2048, RSA-3072, RSA-4096, ECDSA-P256, ECDSA-P384, Ed25519] }
+      certificate_serial: { type: string, label: Serial number }
+      fingerprint_sha256: { type: string, label: SHA-256 fingerprint, unique: true, regex: "[0-9A-Fa-f:]{64,95}" }

@@ -1,0 +1,28 @@
+types:
+  - key: primary_asset
+    name: Primary asset
+    description: Business processes and information that the organisation must protect.
+    icon: star
+    abstract: true
+    statuses: [planned, active, under_review, retired]
+    fields:
+      purpose: { type: text, label: Purpose }
+
+  - key: business_process
+    name: Business process
+    parent: primary_asset
+    icon: sitemap
+    fields:
+      process_owner: { type: principal_ref, label: Process owner }
+      rto_hours: { type: decimal, label: RTO (hours), min: 0 }
+      rpo_hours: { type: decimal, label: RPO (hours), min: 0 }
+
+  - key: information_asset
+    name: Information asset
+    parent: primary_asset
+    icon: file
+    fields:
+      data_class: { type: enum, label: Data class, values: [public, internal, confidential, strictly_confidential] }
+      personal_data: { type: bool, label: Contains personal data }
+      special_categories: { type: bool, label: Special categories of personal data }
+      retention_months: { type: int, label: Retention (months), min: 0 }

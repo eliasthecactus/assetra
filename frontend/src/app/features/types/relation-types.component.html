@@ -1,0 +1,219 @@
+@let e = shown();
+<div class="stack">
+  <div class="row">
+    <p class="muted grow small">{{ 'types.relationsHint' | t }}</p>
+    <p-button
+      *can="'types:write'"
+      icon="pi pi-plus"
+      [label]="'types.newRelation' | t"
+      size="small"
+      data-testid="new-relation-type"
+      (onClick)="openCreate()"
+    />
+  </div>
+  <p-table
+    [value]="items()"
+    [loading]="loading()"
+    styleClass="dense"
+    dataKey="key"
+    [tableStyle]="{ 'min-width': '52rem' }"
+    data-testid="relation-types"
+  >
+    <ng-template #header>
+      <tr>
+        <th scope="col">{{ 'common.name' | t }}</th>
+        <th scope="col">{{ 'types.inverseName' | t }}</th>
+        <th scope="col">{{ 'types.fromTypes' | t }}</th>
+        <th scope="col">{{ 'types.toTypes' | t }}</th>
+        <th scope="col">{{ 'types.cardinalityLabel' | t }}</th>
+        <th scope="col">{{ 'types.propagates' | t }}</th>
+        <th scope="col">{{ 'types.module' | t }}</th>
+        @if (canWrite()) {
+          <th scope="col"><span class="sr-only">{{ 'common.actions' | t }}</span></th>
+        }
+      </tr>
+    </ng-template>
+    <ng-template #body let-r>
+      <tr>
+        <td>
+          <div>{{ r.name }}</div>
+          <div class="mono muted small">{{ r.key }}</div>
+        </td>
+        <td>{{ r.inverse_name }}</td>
+        <td class="small">{{ typeList(r.from_types) }}</td>
+        <td class="small">{{ typeList(r.to_types) }}</td>
+        <td class="small">{{ 'types.cardinality.' + r.cardinality | t }}</td>
+        <td>
+          @if (r.propagates_protection) {
+            <i class="pi pi-check" [attr.aria-label]="'common.yes' | t"></i>
+          } @else {
+            <span class="muted" [attr.aria-label]="'common.no' | t">–</span>
+          }
+        </td>
+        <td>
+          @if (r.module) {
+            <span class="mono small">{{ r.module }}</span>
+          } @else {
+            <p-tag [value]="'types.custom' | t" severity="info" />
+          }
+        </td>
+        @if (canWrite()) {
+          <td class="nowrap">
+            @if (r.editable) {
+              <p-button icon="pi pi-pencil" [text]="true" size="small" [ariaLabel]="'types.editRelation' | t: { name: r.name }" (onClick)="openEdit(r)" />
+              <p-button icon="pi pi-trash" [text]="true" size="small" severity="danger" [ariaLabel]="'types.deleteRelation' | t: { name: r.name }" (onClick)="remove(r)" />
+            }
+          </td>
+        }
+      </tr>
+    </ng-template>
+    <ng-template #emptymessage>
+      <tr>
+        <td colspan="8" class="empty">{{ 'types.noRelations' | t }}</td>
+      </tr>
+    </ng-template>
+  </p-table>
+</div>
+
+<p-dialog
+  [visible]="dialogOpen()"
+  (visibleChange)="dialogOpen.set($event)"
+  [modal]="true"
+  [header]="(editingKey() ? 'types.editRelationTitle' : 'types.newRelation') | t"
+  [style]="{ width: 'min(44rem, 96vw)' }"
+  [draggable]="false"
+>
+  @let d = draft();
+  <form class="stack" (ngSubmit)="save()" novalidate>
+    <div class="form-grid">
+      <div class="field">
+        <label for="rt-key" class="required">{{ 'common.key' | t }}</label>
+        <input
+          pInputText
+          id="rt-key"
+          name="key"
+          class="mono"
+          [ngModel]="d.key"
+          (ngModelChange)="set('key', $event.trim())"
+          [disabled]="!!editingKey()"
+          [invalid]="!!e['key']"
+          [attr.aria-invalid]="!!e['key']"
+          [attr.aria-describedby]="e['key'] ? 'rt-key-error' : null"
+          autocomplete="off"
+          spellcheck="false"
+        />
+        @if (e['key']) {
+          <span class="error-text" id="rt-key-error">{{ e['key'] }}</span>
+        }
+      </div>
+      <div class="field">
+        <label for="rt-cardinality">{{ 'types.cardinalityLabel' | t }}</label>
+        <p-select
+          inputId="rt-cardinality"
+          name="cardinality"
+          [options]="cardinalityOptions()"
+          optionLabel="label"
+          optionValue="value"
+          [ngModel]="d.cardinality"
+          (ngModelChange)="set('cardinality', $event)"
+          appendTo="body"
+          [fluid]="true"
+        />
+      </div>
+      <div class="field">
+        <label for="rt-name" class="required">{{ 'common.name' | t }}</label>
+        <input
+          pInputText
+          id="rt-name"
+          name="name"
+          [ngModel]="d.name"
+          (ngModelChange)="set('name', $event)"
+          [invalid]="!!e['name']"
+          [attr.aria-invalid]="!!e['name']"
+          [attr.aria-describedby]="e['name'] ? 'rt-name-error' : 'rt-name-help'"
+        />
+        @if (e['name']) {
+          <span class="error-text" id="rt-name-error">{{ e['name'] }}</span>
+        } @else {
+          <span class="help" id="rt-name-help">{{ 'types.relationNameHelp' | t }}</span>
+        }
+      </div>
+      <div class="field">
+        <label for="rt-inverse" class="required">{{ 'types.inverseName' | t }}</label>
+        <input
+          pInputText
+          id="rt-inverse"
+          name="inverse_name"
+          [ngModel]="d.inverse_name"
+          (ngModelChange)="set('inverse_name', $event)"
+          [invalid]="!!e['inverse_name']"
+          [attr.aria-invalid]="!!e['inverse_name']"
+          [attr.aria-describedby]="e['inverse_name'] ? 'rt-inverse-error' : 'rt-inverse-help'"
+        />
+        @if (e['inverse_name']) {
+          <span class="error-text" id="rt-inverse-error">{{ e['inverse_name'] }}</span>
+        } @else {
+          <span class="help" id="rt-inverse-help">{{ 'types.inverseNameHelp' | t }}</span>
+        }
+      </div>
+      <div class="field">
+        <label for="rt-from">{{ 'types.fromTypes' | t }}</label>
+        <p-multiselect
+          inputId="rt-from"
+          name="from_types"
+          [options]="typeOptions()"
+          optionLabel="label"
+          optionValue="value"
+          [ngModel]="d.from_types"
+          (ngModelChange)="set('from_types', $event ?? [])"
+          display="chip"
+          [filter]="true"
+          [placeholder]="'types.anyType' | t"
+          appendTo="body"
+          [fluid]="true"
+        />
+        @if (e['from_types']) {
+          <span class="error-text">{{ e['from_types'] }}</span>
+        }
+      </div>
+      <div class="field">
+        <label for="rt-to">{{ 'types.toTypes' | t }}</label>
+        <p-multiselect
+          inputId="rt-to"
+          name="to_types"
+          [options]="typeOptions()"
+          optionLabel="label"
+          optionValue="value"
+          [ngModel]="d.to_types"
+          (ngModelChange)="set('to_types', $event ?? [])"
+          display="chip"
+          [filter]="true"
+          [placeholder]="'types.anyType' | t"
+          appendTo="body"
+          [fluid]="true"
+        />
+        @if (e['to_types']) {
+          <span class="error-text">{{ e['to_types'] }}</span>
+        }
+      </div>
+      <div class="field-check wide">
+        <p-checkbox
+          inputId="rt-propagates"
+          name="propagates_protection"
+          [binary]="true"
+          [ngModel]="d.propagates_protection"
+          (ngModelChange)="set('propagates_protection', $event)"
+        />
+        <label for="rt-propagates">{{ 'types.propagatesLong' | t }}</label>
+      </div>
+    </div>
+    <p class="help muted small">{{ 'types.directionHint' | t }}</p>
+    @if (general()) {
+      <p-message severity="error" [text]="general()!" />
+    }
+    <div class="form-actions">
+      <p-button type="button" [label]="'common.cancel' | t" severity="secondary" [text]="true" (onClick)="dialogOpen.set(false)" />
+      <p-button type="submit" [label]="'common.save' | t" icon="pi pi-save" [loading]="busy()" />
+    </div>
+  </form>
+</p-dialog>

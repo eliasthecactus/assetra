@@ -1,0 +1,16 @@
+**/.git
+**/node_modules
+**/.venv
+**/__pycache__
+**/.pytest_cache
+**/.mypy_cache
+**/.ruff_cache
+**/.angular
+**/dist
+**/coverage
+**/data
+**/test-results
+**/playwright-report
+deploy/secrets
+frontend/e2e
+backend/tests

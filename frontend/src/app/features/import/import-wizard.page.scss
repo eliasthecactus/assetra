@@ -1,0 +1,91 @@
+.steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  button {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.35rem 0.7rem;
+    border: 1px solid var(--p-content-border-color);
+    border-radius: 999px;
+    background: var(--p-content-background);
+    color: var(--p-text-muted-color);
+    font: inherit;
+    cursor: pointer;
+    &:disabled {
+      cursor: default;
+    }
+  }
+  .num {
+    display: inline-grid;
+    place-items: center;
+    width: 1.35rem;
+    height: 1.35rem;
+    border-radius: 50%;
+    background: var(--p-content-hover-background);
+    font-size: 0.8rem;
+  }
+  .done button {
+    color: var(--p-text-color);
+  }
+  .current button {
+    background: var(--p-highlight-background);
+    color: var(--p-highlight-color);
+    border-color: var(--p-primary-color);
+    font-weight: 600;
+  }
+}
+
+h2:focus {
+  outline: none;
+}
+
+.dropzone {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 1.5rem;
+  border: 2px dashed var(--p-content-border-color);
+  border-radius: var(--app-radius);
+  text-align: center;
+  cursor: pointer;
+  i {
+    font-size: 1.75rem;
+    color: var(--p-primary-color);
+  }
+  &.dragging,
+  &:focus-within {
+    border-color: var(--p-primary-color);
+    background: var(--p-highlight-background);
+  }
+}
+
+.narrow {
+  max-width: 28rem;
+}
+
+.sample {
+  max-width: 16rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.5rem;
+  font-size: 1rem;
+}
+
+.changes {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  font-size: 0.875rem;
+}

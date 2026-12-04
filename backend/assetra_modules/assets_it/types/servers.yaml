@@ -1,0 +1,57 @@
+types:
+  - key: server
+    name: Server
+    description: Physical or virtual server.
+    parent: device
+    icon: server
+    abstract: true
+    fields:
+      fqdn: { type: fqdn, label: FQDN }
+      server_os: { type: string, label: Operating system }
+      cpu_cores: { type: int, label: CPU cores, min: 1, max: 4096 }
+      ram_gb: { type: int, label: RAM (GB), min: 1, max: 65536 }
+      environment: { type: enum, label: Environment, values: [production, staging, test, development] }
+      management_ip: { type: ip, label: Management IP }
+
+  - key: physical_server
+    name: Physical server
+    parent: server
+    icon: server
+    fields:
+      rack_position: { type: string, label: Rack position }
+      power_supplies: { type: int, label: Power supplies, min: 0, max: 16 }
+
+  - key: hypervisor_host
+    name: Hypervisor host
+    parent: server
+    icon: layers
+    fields:
+      hypervisor: { type: enum, label: Hypervisor, values: [VMware ESXi, Microsoft Hyper-V, Proxmox VE, KVM, Nutanix AHV, other] }
+      hypervisor_version: { type: string, label: Hypervisor version }
+      cpu_model: { type: string, label: CPU model }
+
+  - key: virtual_machine
+    name: Virtual machine
+    parent: server
+    icon: clone
+    fields:
+      vm_uuid: { type: string, label: VM UUID, unique: true }
+      moref: { type: string, label: vCenter moRef }
+
+  - key: hypervisor_cluster
+    name: Hypervisor cluster
+    description: Group of hypervisor hosts.
+    icon: sitemap
+    fields:
+      platform: { type: string, label: Platform }
+      ha_enabled: { type: bool, label: High availability }
+
+  - key: network_device
+    name: Network device
+    description: Switch, router, firewall, access point or load balancer.
+    parent: device
+    icon: wifi
+    fields:
+      device_role: { type: enum, label: Role, values: [switch, router, firewall, access_point, load_balancer, other] }
+      firmware: { type: string, label: Firmware }
+      management_ip: { type: ip, label: Management IP }

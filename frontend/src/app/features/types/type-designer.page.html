@@ -1,0 +1,220 @@
+<section class="page">
+  <header class="page-header">
+    <div class="title">
+      <i class="pi pi-sitemap" aria-hidden="true"></i>
+      <h1>{{ 'types.title' | t }}</h1>
+    </div>
+    <div class="actions" *can="'types:write'">
+      @if (tab() === 'types') {
+        <p-button icon="pi pi-plus" [label]="'types.newType' | t" data-testid="new-type" (onClick)="newType()" />
+      }
+    </div>
+  </header>
+
+  <p-tabs [value]="tab()" (valueChange)="setTab($event)">
+    <p-tablist>
+      <p-tab value="types">{{ 'types.tabTypes' | t }}</p-tab>
+      <p-tab value="relations">{{ 'types.tabRelations' | t }}</p-tab>
+    </p-tablist>
+    <p-tabpanels>
+      <p-tabpanel value="types">
+        @if (loadError()) {
+          <p-message severity="error" [text]="'errors.loadFailed' | t" />
+        }
+        <div class="designer">
+          <nav class="panel tree-panel" [attr.aria-label]="'types.tree' | t">
+            <p-tree
+              [value]="tree()"
+              selectionMode="single"
+              [selection]="selectedNode()"
+              (onNodeSelect)="onSelect($event)"
+              [filter]="true"
+              filterMode="lenient"
+              [filterPlaceholder]="'types.filterTypes' | t"
+              [loading]="loading()"
+              [ariaLabel]="'types.tree' | t"
+              [emptyMessage]="'types.noTypes' | t"
+            >
+              <ng-template let-node pTemplate="default">
+                <span class="node" [class.disabled-type]="!node.data.enabled">
+                  <span>{{ node.data.name }}</span>
+                  <span class="muted small mono">{{ node.data.key }}</span>
+                  @if (!node.data.module) {
+                    <span class="badge">{{ 'types.custom' | t }}</span>
+                  }
+                  @if (!node.data.enabled) {
+                    <span class="sr-only">({{ 'types.moduleDisabled' | t }})</span>
+                  }
+                </span>
+              </ng-template>
+            </p-tree>
+          </nav>
+
+          <div class="content">
+            @switch (mode()) {
+              @case ('new') {
+                <app-type-editor
+                  [type]="null"
+                  [parentKey]="newParent()"
+                  [types]="types()"
+                  (saved)="onSaved($event)"
+                  (cancelled)="closeEditor()"
+                />
+              }
+              @case ('edit') {
+                @if (selected(); as t) {
+                  <app-type-editor [type]="t" [types]="types()" (saved)="onSaved($event)" (cancelled)="closeEditor()" />
+                }
+              }
+              @default {
+                @if (selected(); as t) {
+                  <article class="panel stack" data-testid="type-details">
+                    <div class="page-header">
+                      <div class="title">
+                        <i [class]="icon(t)" aria-hidden="true"></i>
+                        <h2>{{ t.name }}</h2>
+                        @if (!t.module) {
+                          <p-tag [value]="'types.custom' | t" severity="info" />
+                        }
+                        @if (t.is_abstract) {
+                          <p-tag [value]="'types.abstractTag' | t" severity="secondary" />
+                        }
+                        @if (!t.enabled) {
+                          <p-tag [value]="'types.moduleDisabled' | t" severity="warn" />
+                        }
+                      </div>
+                      <div class="actions">
+                        <a
+                          class="p-button p-button-text p-button-sm"
+                          [routerLink]="['/assets']"
+                          [queryParams]="{ type: t.key }"
+                        >
+                          {{ 'types.showAssets' | t: { n: t.asset_count } }}
+                        </a>
+                        <ng-container *can="'types:write'">
+                          <p-button
+                            icon="pi pi-sitemap"
+                            [label]="'types.newSubtype' | t"
+                            severity="secondary"
+                            size="small"
+                            [text]="true"
+                            (onClick)="newType(t.key)"
+                          />
+                          <p-button
+                            icon="pi pi-pencil"
+                            [label]="(t.editable ? 'common.edit' : 'types.editCustomFields') | t"
+                            size="small"
+                            data-testid="edit-type"
+                            (onClick)="edit()"
+                          />
+                          @if (t.editable) {
+                            <p-button
+                              icon="pi pi-trash"
+                              [label]="'common.delete' | t"
+                              severity="danger"
+                              size="small"
+                              [text]="true"
+                              [disabled]="!canDelete()"
+                              [title]="canDelete() ? '' : ('types.deleteBlocked' | t)"
+                              (onClick)="remove()"
+                            />
+                          }
+                        </ng-container>
+                      </div>
+                    </div>
+                    @if (t.description) {
+                      <p>{{ t.description }}</p>
+                    }
+                    <dl class="kv">
+                      <dt>{{ 'common.key' | t }}</dt>
+                      <dd class="mono">{{ t.key }}</dd>
+                      <dt>{{ 'types.module' | t }}</dt>
+                      <dd>{{ t.module ?? ('types.customType' | t) }}</dd>
+                      <dt>{{ 'types.parent' | t }}</dt>
+                      <dd>
+                        @if (t.parent_key) {
+                          <a [routerLink]="[]" [queryParams]="{ type: t.parent_key }" queryParamsHandling="merge">{{ typeName(t.parent_key) }}</a>
+                        } @else {
+                          –
+                        }
+                      </dd>
+                      <dt>{{ 'types.lineage' | t }}</dt>
+                      <dd class="small">{{ t.lineage.join(' › ') }}</dd>
+                      @if (t.subtypes.length) {
+                        <dt>{{ 'types.subtypes' | t }}</dt>
+                        <dd class="row">
+                          @for (s of t.subtypes; track s) {
+                            <a [routerLink]="[]" [queryParams]="{ type: s }" queryParamsHandling="merge">{{ typeName(s) }}</a>
+                          }
+                        </dd>
+                      }
+                      <dt>{{ 'types.statuses' | t }}</dt>
+                      <dd class="row">
+                        @for (s of t.statuses; track s) {
+                          <p-tag [value]="i18n.status(s)" severity="secondary" />
+                        }
+                      </dd>
+                      <dt>{{ 'types.assetCount' | t }}</dt>
+                      <dd>{{ t.asset_count }}</dd>
+                      <dt>{{ 'common.version' | t }}</dt>
+                      <dd>{{ t.version }}</dd>
+                    </dl>
+
+                    <h3>{{ 'types.effectiveFields' | t }}</h3>
+                    <p-table [value]="t.effective_fields" styleClass="dense" [tableStyle]="{ 'min-width': '40rem' }">
+                      <ng-template #header>
+                        <tr>
+                          <th scope="col">{{ 'types.field.name' | t }}</th>
+                          <th scope="col">{{ 'types.field.type' | t }}</th>
+                          <th scope="col">{{ 'types.field.options' | t }}</th>
+                          <th scope="col">{{ 'types.field.sensitivity' | t }}</th>
+                          <th scope="col">{{ 'types.origin' | t }}</th>
+                        </tr>
+                      </ng-template>
+                      <ng-template #body let-f>
+                        <tr>
+                          <td>
+                            <div>{{ label(f) }}</div>
+                            <div class="mono muted small">{{ f.name }}</div>
+                          </td>
+                          <td class="small">
+                            {{ 'fieldTypes.' + f.type | t }}
+                            @if (f.type === 'asset_ref' && f.ref_type) {
+                              <span class="muted">→ {{ typeName(f.ref_type) }}</span>
+                            }
+                          </td>
+                          <td class="small">{{ flags(f).join(', ') || '–' }}</td>
+                          <td class="small">{{ 'sensitivity.' + (f.sensitivity ?? 'internal') | t }}</td>
+                          <td class="row">
+                            @if (f.inherited_from !== t.key) {
+                              <span class="source-badge">{{ 'types.inheritedFrom' | t: { type: typeName(f.inherited_from) } }}</span>
+                            }
+                            @if (f.custom) {
+                              <span class="source-badge">{{ 'types.customField' | t }}</span>
+                            }
+                          </td>
+                        </tr>
+                      </ng-template>
+                      <ng-template #emptymessage>
+                        <tr>
+                          <td colspan="5" class="empty">{{ 'fields.noFields' | t }}</td>
+                        </tr>
+                      </ng-template>
+                    </p-table>
+                  </article>
+                } @else if (!loading()) {
+                  <div class="panel empty">{{ 'types.selectHint' | t }}</div>
+                }
+              }
+            }
+          </div>
+        </div>
+      </p-tabpanel>
+      <p-tabpanel value="relations">
+        @if (tab() === 'relations') {
+          <app-relation-types />
+        }
+      </p-tabpanel>
+    </p-tabpanels>
+  </p-tabs>
+</section>

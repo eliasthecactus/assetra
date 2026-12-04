@@ -1,0 +1,37 @@
+types:
+  - key: organisation
+    name: Organisation
+    description: Abstract parent of places and organisations the inventory refers to.
+    icon: building
+    abstract: true
+    statuses: [planned, active, inactive, retired]
+    fields:
+      contact_email: { type: email, label: Contact email }
+      notes: { type: text, label: Notes }
+
+  - key: location
+    name: Location
+    description: Site, building or room where assets are located.
+    parent: organisation
+    icon: map-marker
+    fields:
+      site: { type: string, label: Site, required: true }
+      building: { type: string, label: Building }
+      floor: { type: string, label: Floor }
+      room: { type: string, label: Room }
+      address: { type: text, label: Address }
+      country: { type: string, label: Country, regex: "[A-Z]{2}", help: ISO 3166 alpha-2 code }
+
+  - key: supplier
+    name: Supplier
+    description: Vendor or service provider.
+    parent: organisation
+    icon: truck
+    fields:
+      contact_name: { type: string, label: Contact }
+      contact_phone: { type: string, label: Phone }
+      website: { type: url, label: Website }
+      contract_reference: { type: string, label: Contract }
+      contract_end: { type: date, label: Contract end, notify_before_days: 90 }
+      risk_rating: { type: enum, label: Risk rating, values: [low, medium, high, critical] }
+      certifications: { type: multi_enum, label: Certifications, values: [ISO 27001, SOC 2, ISO 9001, TISAX, C5] }

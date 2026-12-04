@@ -1,0 +1,10 @@
+/* Type checking of the Playwright suite (Playwright itself only transpiles): npx tsc -p tsconfig.e2e.json */
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "importHelpers": false,
+    "types": ["node"]
+  },
+  "include": ["e2e/**/*.ts", "playwright.config.ts"]
+}

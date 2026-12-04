@@ -1,0 +1,28 @@
+types:
+  - key: cloud_object
+    name: Cloud object
+    description: Objects of a public cloud provider.
+    icon: cloud
+    abstract: true
+    fields:
+      provider: { type: enum, label: Provider, values: [azure, aws, gcp, oracle, other], required: true }
+
+  - key: cloud_subscription
+    name: Cloud subscription
+    description: Azure subscription, AWS account or GCP project.
+    parent: cloud_object
+    icon: folder
+    fields:
+      subscription_id: { type: string, label: Subscription / account ID, required: true, unique: true }
+      tenant_id: { type: string, label: Tenant / organisation ID }
+
+  - key: cloud_resource
+    name: Cloud resource
+    description: Resource inside a subscription; link it to the subscription with "is part of".
+    parent: cloud_object
+    icon: cloud
+    fields:
+      resource_id: { type: string, label: Resource ID, required: true, unique: true }
+      resource_type: { type: string, label: Resource type }
+      region: { type: string, label: Region }
+      cloud_subscription_id: { type: string, label: Subscription / account ID }
