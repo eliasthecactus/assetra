@@ -43,7 +43,7 @@
     "prettier": "^3.8.1",
     "typescript": "~5.9.2",
     "typescript-eslint": "8.59.2",
-    "vitest": "^4.0.8"
+    "vitest": "^5.1.2"
   },
   "license": "AGPL-3.0-only"
 }
