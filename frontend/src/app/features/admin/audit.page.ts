@@ -102,9 +102,9 @@ export function auditQuery(f: AuditFilters): AuditQuery {
           (onClose)="verifyResult.set(null)"
           data-testid="audit-verify-result"
         />
-        @if (v.last_id != null && v.last_hash) {
+        @if (v.last_hash) {
           <p class="small muted" data-testid="audit-verify-head">
-            {{ 'admin.audit.verifyHead' | t: { id: v.last_id, at: v.last_at ? i18n.dateTime(v.last_at) : '?' } }}
+            {{ 'admin.audit.verifyHead' | t: { id: v.last_id ?? '?', at: v.last_at ? i18n.dateTime(v.last_at) : '?' } }}
             <code [title]="v.last_hash">{{ v.last_hash.slice(0, 16) }}…</code>
           </p>
         }
