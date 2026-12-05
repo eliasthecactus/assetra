@@ -155,7 +155,7 @@
         }
       </div>
       @if (!statusPatternOk()) {
-        <span class="error-text" id="te-status-error">{{ 'types.err.statusPattern' | t }}</span>
+        <span class="error-text" id="te-status-error" data-testid="status-error">{{ 'types.err.' + statusError() | t }}</span>
       }
       @if (meta['statuses']) {
         <span class="error-text">{{ meta['statuses'] }}</span>

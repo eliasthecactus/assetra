@@ -25,7 +25,7 @@ import {
   fromDrafts,
   KEY_PATTERN,
   splitTypeErrors,
-  STATUS_PATTERN,
+  statusProblem,
   toDrafts,
 } from './type-model';
 
@@ -98,7 +98,9 @@ export class TypeEditorComponent {
   });
   protected readonly typeKey = computed(() => this.base()?.key ?? this.key());
   protected readonly iconPreview = computed(() => iconClass(this.icon() || null));
-  protected readonly statusPatternOk = computed(() => !this.newStatus() || STATUS_PATTERN.test(this.newStatus()));
+  /** i18n key below `types.err.` for the status being typed, or null. */
+  protected readonly statusError = computed(() => statusProblem(this.newStatus()));
+  protected readonly statusPatternOk = computed(() => !this.statusError());
 
   protected readonly parentOptions = computed(() =>
     this.types()
@@ -171,7 +173,7 @@ export class TypeEditorComponent {
 
   protected addStatus(): void {
     const s = this.newStatus().trim();
-    if (!s || !STATUS_PATTERN.test(s)) return;
+    if (!s || statusProblem(s)) return;
     if (!this.statuses().includes(s)) this.statuses.update((list) => [...list, s]);
     this.newStatus.set('');
   }

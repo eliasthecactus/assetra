@@ -24,6 +24,8 @@ Properties of every token:
 - Needs no XSRF header. If a request carries both a bearer token and a session cookie, the token wins.
 
 `GET /api/v1/meta/me` shows who the token acts as and its effective, wildcard-expanded `permissions`.
+In the interactive API documentation (`/api/v1/docs`), select **Authorize** and paste a token under `bearerAuth` to
+send it with every **Try it out** request; see [OpenAPI document and interactive docs](index.md#openapi-document-and-interactive-docs).
 
 ### Personal tokens
 

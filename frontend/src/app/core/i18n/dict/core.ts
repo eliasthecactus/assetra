@@ -77,7 +77,7 @@ export const coreEn = {
     adminSection: 'Administration',
   },
   modules: {
-    isms: { menu: 'ISMS' },
+    isms: { menu: 'ISMS', approvals: 'ISMS approvals' },
   },
   shell: {
     skipToContent: 'Skip to content',
@@ -291,7 +291,7 @@ export const coreDe: Widen<typeof coreEn> = {
     adminSection: 'Administration',
   },
   modules: {
-    isms: { menu: 'ISMS' },
+    isms: { menu: 'ISMS', approvals: 'ISMS-Freigaben' },
   },
   shell: {
     skipToContent: 'Zum Inhalt springen',

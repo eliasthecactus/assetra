@@ -46,13 +46,17 @@ ng test
 
 ## Running end-to-end tests
 
-For end-to-end (e2e) testing, run:
+The Playwright suite in `e2e/` runs against the real backend (`uv run assetra serve` in `../backend`, fresh
+temporary SQLite database per run) serving the production build:
 
 ```bash
-ng e2e
+npm run build
+E2E_PORT=8599 npx playwright test
 ```
 
-Angular CLI does not come with an end-to-end testing framework by default. You can choose one that suits your needs.
+`E2E_PORT` defaults to 8000. The suites run in one worker and in order: setup wizard, login, then admin, assets,
+bulk edit, import, ISMS (including the four-eyes approval with a second account created through
+`assetra create-break-glass`) and the type designer.
 
 ## Additional Resources
 

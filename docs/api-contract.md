@@ -11,7 +11,15 @@ here first.
 - **Auth**: browser uses the server-side session cookie `assetra_session` (HttpOnly, SameSite=Lax, Secure when
   `ASSETRA_BASE_URL` is https). Every unsafe method (POST/PUT/PATCH/DELETE) with cookie auth must send header
   `X-XSRF-TOKEN` equal to the readable cookie `XSRF-TOKEN` (Angular's built-in XSRF names). API clients use
-  `Authorization: Bearer ast_...` and need no CSRF header.
+  `Authorization: Bearer ast_...` and need no CSRF header. The OpenAPI document declares both as security
+  schemes, `bearerAuth` (HTTP bearer, API token) and `cookieAuth` (API key in cookie `assetra_session`); every
+  operation that needs authentication lists both alternatives (`security: [{bearerAuth: []}, {cookieAuth: []}]`);
+  public operations (`GET /setup/status`, `POST /setup/admin`, `POST /setup/admin/verify`, `GET /auth/sources`,
+  `POST /auth/login`, `POST /auth/logout`, `GET /auth/oidc/*`, `GET /meta/version`) list none.
+- **Permissions**: `<module>.<resource>:<action>` (core resources omit the module part, e.g. `assets:read`). Roles
+  may also grant `*` (everything) and `<module>.*` (every permission of that module, both `<module>:<action>` and
+  `<module>.<resource>:<action>`; e.g. `isms.*` grants `isms:read`, `isms:write`, `isms:approve`, `admin.*` every
+  `admin.<resource>:<action>`). `<module>` must be a prefix of a known permission.
 - **Errors**: RFC 9457 `application/problem+json`:
   `{type, title, status, detail, instance, errors?: [{field: string|null, message: string, row?: int, index?: int}], ...extra}`.
   Problem `type` slugs: `validation-failed` (422), `not-found` (404), `conflict` (409), `precondition-required` (428),
@@ -148,6 +156,12 @@ value    := bare word | "double quoted" ; owner: me | email | id ; org_unit: nam
 Example: `type:laptop AND attr.encryption != "BitLocker" AND org_unit:Finance`. Errors → 422 with `detail` naming
 the position.
 
+Empty values: a field that is not set (`null`, missing attribute, no owner/org unit/location/criticality) never
+equals a value, so `field != value` and `NOT term` **include** assets where the field is empty (the example above
+matches laptops without an `encryption` value). Ordering comparisons (`> >= < <=`, also on `criticality`, ordered
+`low < medium < high < very_high`) and `~` never match an empty field; use `missing:field` / `has:field` for
+emptiness. `type:x` / `type=x` / `type!=x` with a type key that does not exist → 422 (`unknown type 'x'`).
+
 ## Endpoints
 
 ### Setup (public until completed, then 410 `gone`)
@@ -236,7 +250,9 @@ Asset write rules:
 | PATCH | `/relation-types/{key}` | custom only: `{name?, inverse_name?, from_types?, to_types?, cardinality?, propagates_protection?}` |
 | DELETE | `/relation-types/{key}` | custom, unused → 204 |
 
-Field names: `^[a-z][a-z0-9_]{0,62}$`, unique across the lineage. Removing or changing a field never rewrites stored
+Field names: `^[a-z][a-z0-9_]{0,62}$`, unique across the lineage. Lifecycle status keys (`statuses`):
+`^[a-z][a-z0-9_]{0,39}$` (at most 40 characters, the size of `Asset.status`), non-empty list, unique; otherwise 422
+with `errors[].field = 'statuses'`. Removing or changing a field never rewrites stored
 values; invalid existing values surface as validation errors on the next save of that asset.
 
 ### Search, saved views, directory
@@ -257,14 +273,18 @@ values; invalid existing values surface as validation errors on the next save of
 ### Import / export
 | Method | Path | Notes |
 |---|---|---|
-| POST | `/import` | `assets:import`, multipart: `file`, `type_key`, `format` (`csv`|`json`, default by extension), `mapping` (JSON `{source column: target}`; target `name`, `status`, `owner` (email or id), `org_unit` (name or id), `location` (name or id), `criticality`, `tags` (comma separated), `attr.<field>`, or `""` to skip; JSON input uses the same keys by default), `mode` (`create`|`upsert`), `match_on` (`id`, `name` or `attr.<unique field>`), `dry_run` (`true` default) |
-| GET | `/export?format=csv|json&type=&filter=&q=` | `assets:export` → file download. CSV columns `id,type_key,name,status,owner,org_unit,location,criticality,tags,attr.*`; cells starting with `= + - @ \t \r` are prefixed with `'` |
+| POST | `/import` | `assets:import`, multipart: `file`, `type_key`, `format` (`csv`|`json`, default by extension), `mapping` (JSON `{source column: target}`; target `id` (matching only, see below), `name`, `status`, `owner` (email or id), `org_unit` (name or id), `location` (name or id), `criticality`, `tags` (comma separated), `attr.<field>`, or `""` to skip; JSON input uses the same keys by default), `mode` (`create`|`upsert`), `match_on` (`id`, `name` or `attr.<unique field>`), `dry_run` (`true` default) |
+| GET | `/export?format=csv|json&type=&filter=&q=` | `assets:export` → file download. CSV columns `id,type_key,name,status,owner,org_unit,location,criticality,tags,attr.*`; cells starting with `= + - @ \t \r` are prefixed with `'`. Every export (API, UI, CLI) is logged before the download starts: history `entity_type: 'export'`, `action: 'exported'`, diff `{format, type, filter, q, rows}` (`rows` = number of exported assets), `source` = `api` / `ui` / `cli` |
 
 `ImportResult = {dry_run, total, created, updated, unchanged, failed, errors: {row, field, message}[], preview: {row, action: 'create'|'update'|'unchanged'|'error', id: string|null, name, changes: Record<string,{old,new}>}[] /* first 100 */}`.
 Applying (`dry_run=false`) is all-or-nothing: any row error → 422 problem with `errors[].row`, nothing written.
 Rows are numbered from 1 (first data row; line 2 of a CSV file). Without `mapping`, columns named like a target
 (or like an attribute of the type) map to it. CSV delimiter `,` `;` or tab is detected; a leading `'` added by the
 export's formula escaping is removed again. Upsert with `match_on=name` matches case-insensitively within the type.
+The target `id` is never written: in `upsert` mode a non-empty `id` must be the id of a live asset of the import
+type (or a subtype), otherwise the row fails (`field: 'id'`); with `match_on=id` it selects the asset to update,
+rows with an empty `id` create new assets; with another `match_on` the row fails unless that key finds the same
+asset. In `create` mode the `id` column is ignored.
 Limit `ASSETRA_MAX_IMPORT_BYTES` (413).
 
 ### Admin
@@ -274,7 +294,7 @@ Limit `ASSETRA_MAX_IMPORT_BYTES` (413).
 | GET / POST | `/admin/auth-sources` | `admin.auth:manage` | `{items: AuthSourceAdmin[]}` / create (reauth) → 201 `AuthSourceAdmin` |
 | GET / PATCH / DELETE | `/admin/auth-sources/{id}` | `admin.auth:manage` | reauth for PATCH/DELETE |
 | POST | `/admin/auth-sources/{id}/test` | `admin.auth:manage` | fetches OIDC discovery and JWKS → `{ok, issuer?, error?}`; link-local, metadata, multicast and reserved addresses are refused (SSRF) |
-| GET / POST | `/admin/roles` | `admin.roles:manage` | `{items: Role[]}` / create → 201 `Role`, `Role = {key, name, description, permissions, builtin}`; built-ins read-only (409) |
+| GET / POST | `/admin/roles` | `admin.roles:manage` | `{items: Role[]}` / create → 201 `Role`, `Role = {key, name, description, permissions, builtin}`; built-ins read-only (409); `permissions` entries are catalog keys, `*` or `<module>.*` for a known module prefix (422 otherwise) |
 | PATCH / DELETE | `/admin/roles/{key}` | `admin.roles:manage` | custom roles only, reauth; DELETE → 409 while assigned or mapped by an auth source |
 | GET | `/admin/users?q=&kind=` | `admin.users:manage` | `Page<UserAdmin>` |
 | PATCH | `/admin/users/{id}` | `admin.users:manage` | `{is_active?, is_break_glass?}` (reauth) → `UserAdmin`; deactivation ends sessions; 409 for the last administrator / last break-glass account under `break_glass_only` |
@@ -303,16 +323,81 @@ role and creating service tokens need every granted permission in the caller's o
 |---|---|---|---|
 | GET | `/isms/scale` | `isms:read` | `{levels: {value: 1..4, key: 'low'|'medium'|'high'|'very_high', label}[]}` |
 | GET | `/isms/assets/{id}/protection` | `isms:read` | `Protection` |
-| PUT | `/isms/assets/{id}/protection` | `isms:write` | `{confidentiality, integrity, availability (1..4|null), override: bool, justification?}`; supporting assets may only set values with `override=true` and a justification → `Protection` |
+| PUT | `/isms/assets/{id}/protection` | `isms:write` | `ProtectionPut` → 200 `Protection` (applied) or 202 `IsmsChangeRequest` (crown jewel lowered, see "Four-eyes approval"); supporting assets may only set values with `override=true` and a justification |
 | GET | `/isms/overview` | `isms:read` | `{assets_total, with_owner, with_classification, crown_jewels: {id, name, type_key, effective}[], unclassified_primary: number}` |
+| GET | `/isms/unclassified-primary?limit=&cursor=` | `isms:read` | `Page<{id, name, type_key}>`, ordered by name (case-insensitive), then id: the live primary assets without any rating, i.e. exactly the assets counted in `unclassified_primary` |
+| GET | `/isms/change-requests?status=&asset_id=&limit=&cursor=` | `isms:read` | `Page<IsmsChangeRequest>`, newest first; `status` one of `pending`, `approved`, `rejected`, `withdrawn` (omitted = all) |
+| GET | `/isms/change-requests/{id}` | `isms:read` | `IsmsChangeRequest` |
+| POST | `/isms/change-requests/{id}/approve` | `isms:approve` | `{comment?: string}` → `IsmsChangeRequest` (`approved`); applies the requested values |
+| POST | `/isms/change-requests/{id}/reject` | `isms:approve` | `{comment: string}` (required, 1..4000 chars) → `IsmsChangeRequest` (`rejected`) |
+| POST | `/isms/change-requests/{id}/withdraw` | `isms:write`, requester only | `{comment?: string}` → `IsmsChangeRequest` (`withdrawn`) |
 
-`Protection = {asset_id, is_primary, manual: CIA|null, inherited: CIA & {sources: {asset_id, name, confidentiality, integrity, availability}[]}, effective: CIA, override, justification, updated_at, updated_by}`, `CIA = {confidentiality, integrity, availability}` (each 1..4 or null).
-Primary asset types: `business_process`, `information_asset` (and subtypes). Lowering any value of an asset whose
-effective protection contains `4` (crown jewel) additionally needs `isms:approve`. Effective protection of a supporting asset
-is the maximum over all primary assets that reach it through relation types with `propagates_protection`, following
-from→to edges (a process `uses` an application, the application `runs_on` a VM: the VM inherits). Per dimension,
-`effective` is the manual value (primary rating or supporting override) if set, else the inherited one; overrides
-do not propagate further.
+All `/isms` endpoints additionally need `assets:read`; assets outside the caller's read scope answer 404 and their
+change requests are left out of lists.
+
+```ts
+type CIA = { confidentiality: number|null; integrity: number|null; availability: number|null };  // each 1..4
+type ProtectionPut = {
+  confidentiality?: number|null; integrity?: number|null; availability?: number|null;   // 1..4 or null
+  override?: boolean;                      // default false; supporting assets only
+  justification?: string|null;             // ≤ 4000 chars; required with override=true
+  comment?: string|null;                   // ≤ 4000 chars; reason for the change: history reason when applied
+                                           // directly, request comment when a change request is created
+};
+type Protection = {
+  asset_id: string; is_primary: boolean; manual: CIA|null;
+  inherited: CIA & {sources: {asset_id: string; name: string; confidentiality; integrity; availability}[]};
+  effective: CIA; override: boolean; justification: string|null; updated_at: string|null; updated_by: string|null;
+  pending_request: IsmsChangeRequest|null;  // the asset's pending change request, if any
+};
+type IsmsChangeRequest = {
+  id: string; asset_id: string; asset_name: string; asset_type_key: string;
+  status: 'pending'|'approved'|'rejected'|'withdrawn';
+  requested: CIA & {override: boolean; justification: string|null};   // the PUT body that was held back
+  before: CIA;                             // effective protection when the request was made
+  after: CIA;                              // effective protection the request would produce
+  lowered: ('confidentiality'|'integrity'|'availability')[];
+  comment: string|null;                    // requester's comment (ProtectionPut.comment)
+  requested_by: string|null; requested_by_name: string; requested_at: string;
+  decided_by: string|null; decided_by_name: string|null; decided_at: string|null;  // approver, rejecter or
+  decision_comment: string|null;           // the requester (withdraw)
+};
+```
+Primary asset types: every type whose lineage contains the abstract type `primary_asset` (built in:
+`business_process`, `information_asset`; custom types below any of them count too). Effective protection of a
+supporting asset is the maximum over all primary assets that reach it through relation types with
+`propagates_protection`, following from→to edges (a process `uses` an application, the application `runs_on` a
+VM: the VM inherits). Per dimension, `effective` is the manual value (primary rating or supporting override) if
+set, else the inherited one; overrides do not propagate further.
+
+#### Four-eyes approval
+
+A **crown jewel** is an asset whose current effective protection contains `4` in any dimension. A
+`PUT /isms/assets/{id}/protection` that would lower any effective value of a crown jewel (a value goes down or
+becomes `null`) is **not applied**, whatever permissions the caller holds: it is validated like any other PUT (422
+on invalid input), then stored as a pending change request and answered with **202** `IsmsChangeRequest`
+(`status: 'pending'`). Every other PUT (raising or keeping values of a crown jewel, any change on other assets) is
+applied directly and answered with 200 `Protection`, as before.
+
+- Only one pending request per asset: a PUT that would create a second one → 409 `conflict`. PUTs that apply
+  directly stay possible while a request is pending (they make that request stale, see below).
+- **Approve** (`isms:approve`, within scope for the asset): the approver must not be the requester → 403
+  `forbidden` (`missing: []`, `detail` explains separation of duties: a change request cannot be approved or
+  rejected by the person who requested it). The request must still be `pending` (409 otherwise) and still match the asset: if the
+  asset was deleted or changed (`version`), or its stored protection or effective protection differs from the
+  state the request was made against, → 409 `conflict` (stale; reject or withdraw it and request again). On success
+  the requested values are written exactly as a direct PUT would write them (`Protection.updated_by` = approver).
+- **Reject** (`isms:approve`, within scope): not by the requester (403 as above), `comment` required (422 when
+  missing or blank), only `pending` requests (409).
+- **Withdraw** (`isms:write`): only the requester (403 `forbidden` otherwise), only `pending` requests (409).
+- Unknown request ids → 404.
+- History (same transaction, `entity_type: 'isms_change_request'`, `entity_id` = request id, `asset_id` = asset):
+  actions `requested` (info), `approved` (high), `rejected` (high), `withdrawn` (info); diff
+  `{status: {old, new}, requested, before, after}` (as in `IsmsChangeRequest`), `reason` = the requester's comment
+  (or the justification) for `requested`, the decision comment otherwise. Approving additionally writes the usual
+  `isms_protection` / `updated` event (severity high) with the approver as actor.
+- Domain events: `isms.change_request.created`, `.approved`, `.rejected`, `.withdrawn`
+  (`{request_id, asset_id, status}`); approving also emits `isms.protection.updated`.
 
 ### Health (no prefix)
 `GET /healthz` → `{status: 'ok'}`; `GET /readyz` → 200 `{status: 'ready'}` or 503.

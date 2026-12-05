@@ -62,18 +62,19 @@ can be chosen. To import laptops and desktops, run two imports.
 For every **Column in file** the wizard shows the **First value** and lets you choose the **Assetra field**, or
 **(skip)**. "Unmapped columns are skipped." **Match automatically** proposes a mapping:
 
-1. a column named exactly like a target (`name`, `status`, `owner`, ...) or like an attribute field name
+1. a column named exactly like a target (`id`, `name`, `status`, `owner`, ...) or like an attribute field name
    (`serial_number`) or label (**Serial number**); upper and lower case, spaces, `_`, `-` and `.` are ignored;
 2. a column prefixed with `attr.`, `attr_` or `attributes.` matches only attributes (`attr.os`);
 3. common synonyms: `hostname`, `host`, `title`, `display name` → Name (unless the type has a field with that name,
    such as **Hostname** on endpoints); `state`, `lifecycle` → Status; `owner email`, `owned by` → Owner;
    `department`, `ou` → Org unit; `site` → Location; `crit` → Criticality; `tag`, `labels` → Tags;
-4. `id`, `type`, `type_key`, `version` and the timestamp columns of an export are never mapped.
+4. `type`, `type_key`, `version` and the timestamp columns of an export are never mapped.
 
 Each Assetra field can be mapped from one column only.
 
 | Target | Expected value |
 | --- | --- |
+| **ID (matches existing assets)** | Asset ID. Only identifies the asset to update in upsert mode and is never written; see [Matching by id](#matching-by-id). |
 | **Name** | Text, required for new assets |
 | **Status** | Lifecycle state key, e.g. `in_use`. Empty on create: the type's default state. |
 | **Owner (email or id)** | E-mail address or ID of an existing user, group or service account |
@@ -113,7 +114,7 @@ An empty cell means "no value".
 
     - `name`: the asset name, ignoring upper and lower case;
     - `attr.<field>`: a field marked **unique**, for example `attr.serial_number`;
-    - `id`: the asset ID (see the warning below).
+    - `id`: the asset ID from a column mapped to **ID** (see [Matching by id](#matching-by-id)).
 
     A row that matches one asset updates it; a row without a match creates a new asset; a row that matches several
     assets (possible with `name`) fails with "matches several assets".
@@ -124,11 +125,18 @@ When updating, only mapped columns are changed, and the row is applied like an e
 - a mapped **Tags** column **replaces** the tag list of the asset;
 - a row that changes nothing is counted as **unchanged** and leaves no history entry.
 
-!!! warning "Matching by id in the wizard (1.0)"
-    In 1.0 the wizard never maps the `id` column (it is not offered as a target), so **Match existing assets by**
-    `id` does not find existing assets and every row would be created as a new asset. The dry run makes this
-    visible (all rows "Create"). Use `name` or a unique attribute in the wizard, or call the API directly with the
-    mapping `{"id": "id", ...}` or without a mapping (an `id` column is then used automatically).
+#### Matching by id
+
+Map the `id` column of an export to **ID (matches existing assets)**; **Match automatically** does this for a column
+named `id`. The ID is never written to an asset, it only identifies one:
+
+| Mode | Rows with an ID | Rows with an empty ID |
+| --- | --- | --- |
+| Upsert, match by `id` | Update the asset with this ID. An ID that is not a live asset of the import type (or a subtype) fails the row with "no asset of type 'laptop' with this id"; it never creates a new asset. | Create a new asset. |
+| Upsert, match by `name` or `attr.<field>` | The ID must belong to the same asset that the match key finds, otherwise the row fails ("does not match the asset found by name"); an unknown ID fails as above. | Matched by the key as usual. |
+| Create new assets only | The ID column is ignored: the wizard says "The "ID" column is only used to find existing assets. In "Create new assets only" mode it is ignored." and does not send it. | |
+
+Matching by `id` needs a column mapped to **ID** ("Map a column to "ID" to match existing assets by id.").
 
 ### 5. Dry run
 
@@ -206,12 +214,17 @@ are not exported. The file is named `assets-<YYYYMMDD-HHMMSS>.csv` or `.json` (U
 Values of confidential fields are only exported if you may read them; otherwise the cell is empty (CSV) or `null`
 with the field listed in `redacted_fields` (JSON).
 
+Every export, from the web interface, the API or the command line, is recorded in the
+[audit log](../admin/audit-log.md) before the download starts: entity type `export`, action `exported`, the source
+(`ui`, `api` or `cli`) and a diff with the format, type, filter expression, search text and the number of exported
+assets (`rows`).
+
 ### Round trip: bulk changes with a spreadsheet
 
 1. Filter the list (for example **Laptop** in org unit Finance) and export **CSV**.
 2. Edit the file in a spreadsheet; delete columns you do not want to change.
-3. Import it with **Update existing assets, create the rest** and match on a unique field such as
-   `attr.serial_number` (or `name`).
+3. Import it with **Update existing assets, create the rest** and match on `id` (keep the `id` column of the
+   export) or on a unique field such as `attr.serial_number` (or `name`).
 4. Check the dry run: every changed row should be "Update", untouched rows "Unchanged".
 5. **Apply import**.
 
@@ -227,6 +240,5 @@ docker compose exec assetra assetra export --format csv --type laptop \
 ```
 
 Options: `--format csv|json`, `--type T`, `--filter EXPR`, `--q TEXT`, `--out FILE` (default: standard output). The
-CLI runs with full rights, so its export contains **all** assets including confidential values. CLI exports are
-recorded in the audit log; exports through the web interface and API are not recorded in 1.0. See
+CLI runs with full rights, so its export contains **all** assets including confidential values. See
 [Command-line tool](../operations/cli.md).

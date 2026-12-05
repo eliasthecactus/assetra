@@ -5,7 +5,9 @@ import { isEmptyValue, validateFieldValue } from '../../schema-ui/field-validati
 
 /** Field, type and relation type keys: `^[a-z][a-z0-9_]{0,62}$`. */
 export const KEY_PATTERN = /^[a-z][a-z0-9_]{0,62}$/;
-export const STATUS_PATTERN = /^[a-z][a-z0-9_]{0,62}$/;
+/** Lifecycle status keys (server rule): at most 40 characters. */
+export const STATUS_MAX_LENGTH = 40;
+export const STATUS_PATTERN = /^[a-z][a-z0-9_]{0,39}$/;
 
 /** Types whose value is a string and may carry a validation regex. */
 export const REGEX_TYPES = new Set<FieldType>([
@@ -20,7 +22,8 @@ export const REGEX_TYPES = new Set<FieldType>([
   'semver',
   'secret_ref',
 ]);
-export const RANGE_TYPES = new Set<FieldType>(['int', 'decimal', 'money']);
+/** Types that accept `min` / `max` (the server rejects them on every other type, money included). */
+export const RANGE_TYPES = new Set<FieldType>(['int', 'decimal']);
 export const ENUM_TYPES = new Set<FieldType>(['enum', 'multi_enum']);
 export const NOTIFY_TYPES = new Set<FieldType>(['date', 'datetime']);
 
@@ -80,6 +83,13 @@ export function fromDrafts(drafts: FieldDraft[]): Record<string, FieldDef> {
   const out: Record<string, FieldDef> = {};
   for (const d of drafts) out[d.name] = cleanFieldDef(d.def);
   return out;
+}
+
+/** i18n key (below `types.err.`) of the problem with a new status key, or null when it is valid. */
+export function statusProblem(status: string): 'statusTooLong' | 'statusPattern' | null {
+  if (!status) return null;
+  if (status.length > STATUS_MAX_LENGTH) return 'statusTooLong';
+  return STATUS_PATTERN.test(status) ? null : 'statusPattern';
 }
 
 /** Validation messages (i18n keys below `types.err.`) per field option, empty when valid. */

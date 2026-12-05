@@ -20,6 +20,7 @@ from assetra.core.types.definitions import (
     builtin_type_files,
     load_relation_files,
     load_type_files,
+    status_errors,
 )
 from assetra.core.types.fields import FieldDef
 from assetra.core.types.registry import TypeRegistry, get_registry, reload_registry
@@ -330,6 +331,8 @@ async def create_type(
         else:
             taken = {f.name: f.inherited_from for f in reg.effective_fields(parent_key)}
     errors += _field_errors(reg, fields, taken, "fields")
+    if statuses is not None:
+        errors += [{"field": "statuses", "message": m} for m in status_errors(statuses)]
     if errors:
         raise ValidationFailed("invalid type definition", errors=errors)
     row = AssetType(
@@ -406,6 +409,8 @@ async def patch_type(
         row.custom_fields = _dump_fields(cfields)
         row.schema = {**(row.schema or {}), "custom_field_order": list(cfields)}
     if "statuses" in changes:
+        if changes["statuses"] is not None:
+            errors += [{"field": "statuses", "message": m} for m in status_errors(changes["statuses"])]
         row.schema = {**(row.schema or {}), "statuses": changes["statuses"]}
     if changes.get("is_abstract") and not row.is_abstract:
         direct = await session.scalar(select(func.count()).select_from(Asset).where(Asset.type_key == key))

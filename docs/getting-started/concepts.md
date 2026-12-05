@@ -147,7 +147,8 @@ does not derive one from the other.
 With the ISMS module enabled, **primary assets** (business processes and information assets) are rated for
 confidentiality, integrity and availability on a four-level scale. **Supporting assets** (applications, servers,
 devices, network objects) inherit the highest rating of every primary asset that depends on them through relations
-that propagate protection. Assets with a "very high" rating in any dimension are **crown jewels**. See
+that propagate protection. Assets with a "very high" rating in any dimension are **crown jewels**; lowering their
+protection takes effect only after a second person approves it. See
 [ISMS](../user-guide/isms.md).
 
 ## Modules

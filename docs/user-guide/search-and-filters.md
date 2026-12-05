@@ -135,17 +135,20 @@ If the expression is invalid, the list stays empty and the error appears under t
 
 ### Pitfalls
 
-**Missing values and negation.** `!=` also matches assets where the field is empty:
-`attr.encryption != BitLocker` includes laptops without any encryption value. `NOT attr.encryption:BitLocker`
-does **not** include them, because a condition on an empty field is neither true nor false. To be explicit, combine
-with `has:` or `missing:`:
+**Missing values and negation.** `!=` and `NOT` also match assets where the field is empty:
+`attr.encryption != BitLocker` and `NOT attr.encryption:BitLocker` both include laptops without any encryption
+value, and `attr.sso != true` includes applications where single sign-on was never recorded. Positive conditions
+(`:`, `~`) and comparisons (`<`, `>`, `<=`, `>=`) never match an empty field: `attr.warranty_until < 2027-01-01`
+leaves out assets without a warranty date, and `criticality < medium` leaves out assets without criticality. To be
+explicit, combine with `has:` or `missing:`:
 
 ```text
-type:laptop AND (missing:attr.encryption OR attr.encryption != BitLocker)
+type:laptop AND has:attr.encryption AND attr.encryption != BitLocker
+type:device AND (missing:attr.warranty_until OR attr.warranty_until < 2027-01-01)
 ```
 
-For yes/no fields, both `attr.sso != true` and `NOT attr.sso:true` only match assets where the field is explicitly
-`false`. To include assets where it was never set, write `(missing:attr.sso OR attr.sso:false)`.
+**Unknown types.** `type:laptops` (a key that does not exist) is rejected with "unknown type 'laptops'" instead of
+returning an empty list. Use the type **key**, not its name; the type designer shows it.
 
 **Values with spaces.** `attr.os:Windows 11` is read as `attr.os:Windows` AND the search word `11` and finds
 nothing. Write `attr.os:"Windows 11"`.

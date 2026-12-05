@@ -9,7 +9,7 @@ from . import api
 
 class Module(AssetraModule):
     id = "isms"
-    version = "1.0.0"
+    version = "1.0.1"
     name = "ISMS"
     description = (
         "Protection requirements (confidentiality, integrity, availability) for business processes and "
@@ -25,7 +25,7 @@ class Module(AssetraModule):
             {
                 "isms:read": "Read protection requirements and the ISMS overview",
                 "isms:write": "Set protection requirements and overrides",
-                "isms:approve": "Lower the protection requirements of crown jewels",
+                "isms:approve": "Approve or reject change requests that lower the protection of crown jewels",
             }
         )
         r.router(api.router, prefix="/isms")

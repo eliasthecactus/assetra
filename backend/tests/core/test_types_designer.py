@@ -58,6 +58,37 @@ async def test_type_definition_rules(api: httpx.AsyncClient, body: dict[str, obj
     assert r.status_code == 422, r.text
 
 
+async def test_status_keys_are_limited_to_40_characters(
+    api: httpx.AsyncClient, runtime: Runtime, admin_ctx: AuthContext
+) -> None:
+    longest = "s" + "x" * 39
+    too_long = longest + "x"
+    r = await api.post(f"{API}/types", json={"key": "s41", "name": "x", "statuses": ["planned", too_long]})
+    assert r.status_code == 422, r.text
+    assert any(e["field"] == "statuses" and "40 characters" in e["message"] for e in r.json()["errors"])
+    for bad in (longest + "\n", "a" * 63):
+        r = await api.post(f"{API}/types", json={"key": "sbad", "name": "x", "statuses": [bad]})
+        assert r.status_code == 422, bad
+    r = await api.post(f"{API}/types", json={"key": "s40", "name": "x", "statuses": [longest, "retired"]})
+    assert r.status_code == 201, r.text
+    asset = await create(api, type_key="s40", name="long status", status=longest)
+    assert asset["status"] == longest
+    r = await api.patch(f"{API}/types/s40", json={"statuses": [too_long]}, headers={"If-Match": "1"})
+    assert r.status_code == 422
+    # the service layer enforces the limit too (CLI, modules)
+    from assetra.core.errors import ValidationFailed
+    from assetra.core.types import service as type_service
+
+    async with runtime.db.sessionmaker() as s:
+        with pytest.raises(ValidationFailed) as exc:
+            await type_service.create_type(s, admin_ctx, key="s41b", name="x", fields={}, statuses=[too_long])
+        assert exc.value.errors and exc.value.errors[0]["field"] == "statuses"
+        with pytest.raises(ValidationFailed):
+            await type_service.patch_type(
+                s, admin_ctx, "s40", expected_version=1, changes={"statuses": [too_long]}
+            )
+
+
 async def test_patch_and_delete_custom_type(api: httpx.AsyncClient) -> None:
     r = await api.post(
         f"{API}/types", json={"key": "gizmo", "name": "Gizmo", "fields": {"size": {"type": "int"}}}

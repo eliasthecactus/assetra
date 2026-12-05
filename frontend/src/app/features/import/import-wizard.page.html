@@ -200,6 +200,9 @@
             <span class="help">{{ 'import.matchOnHint' | t }}</span>
           </div>
         }
+        @if (idIgnored()) {
+          <p-message severity="info" [text]="'import.idOnlyForUpsert' | t" data-testid="import-id-ignored" />
+        }
         @if (optionsProblem()) {
           <p-message severity="warn" [text]="optionsProblem()! | t: { field: matchOn() }" />
         }

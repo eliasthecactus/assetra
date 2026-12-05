@@ -113,7 +113,10 @@ import {
           </div>
           <div class="field-check">
             <p-checkbox inputId="fe-ai" name="ai_excluded" [binary]="true" [ngModel]="!!d.def.ai_excluded" (ngModelChange)="set('ai_excluded', $event)" />
-            <label for="fe-ai">{{ 'types.field.aiExcluded' | t }}</label>
+            <label for="fe-ai" class="check-label">
+              {{ 'types.field.aiExcluded' | t }}
+              <span class="help" data-testid="fe-ai-hint">{{ 'types.field.aiExcludedHint' | t }}</span>
+            </label>
           </div>
         </div>
         <div class="form-grid">
@@ -142,7 +145,9 @@ import {
               (ngModelChange)="set('source_of_truth', $event)"
               aria-describedby="fe-sot-help"
             />
-            <span class="help" id="fe-sot-help">{{ 'types.field.sourceOfTruthHelp' | t }}</span>
+            <span class="help" id="fe-sot-help" data-testid="fe-sot-hint"
+              >{{ 'types.field.sourceOfTruthHelp' | t }} {{ 'types.field.sourceOfTruthHint' | t }}</span
+            >
           </div>
 
           @if (isEnum()) {
@@ -245,10 +250,12 @@ import {
                 (ngModelChange)="setNumber('notify_before_days', $event)"
                 [invalid]="!!e['notify_before_days']"
                 [attr.aria-invalid]="!!e['notify_before_days']"
-                [attr.aria-describedby]="e['notify_before_days'] ? 'fe-notify-error' : null"
+                [attr.aria-describedby]="e['notify_before_days'] ? 'fe-notify-error' : 'fe-notify-help'"
               />
               @if (e['notify_before_days']) {
                 <span class="error-text" id="fe-notify-error">{{ 'types.err.' + e['notify_before_days'] | t }}</span>
+              } @else {
+                <span class="help" id="fe-notify-help" data-testid="fe-notify-hint">{{ 'types.field.notifyHint' | t }}</span>
               }
             </div>
           }
@@ -303,6 +310,10 @@ import {
       flex-wrap: wrap;
       gap: 0.5rem 1.5rem;
       margin-bottom: 0.75rem;
+    }
+    .check-label {
+      display: flex;
+      flex-direction: column;
     }
   `,
 })

@@ -28,6 +28,7 @@ export const importEn = {
   targetFor: 'Assetra field for column {column}',
   skip: '(skip)',
   target: {
+    id: 'ID (matches existing assets)',
     name: 'Name',
     status: 'Status',
     owner: 'Owner (email or id)',
@@ -43,7 +44,8 @@ export const importEn = {
   matchOn: 'Match existing assets by',
   matchOnHint: 'Rows whose value matches an existing asset of this type update that asset.',
   needName: 'Map a column to "Name" to create assets.',
-  needIdColumn: 'Matching by id needs a column named "id".',
+  needIdColumn: 'Map a column to "ID" to match existing assets by id.',
+  idOnlyForUpsert: 'The "ID" column is only used to find existing assets. In "Create new assets only" mode it is ignored.',
   needMatchColumn: 'Map a column to {field} to match existing assets.',
   dryRun: 'Run dry run',
   count: {
@@ -103,6 +105,7 @@ export const importDe: Widen<typeof importEn> = {
   targetFor: 'Assetra-Feld für Spalte {column}',
   skip: '(überspringen)',
   target: {
+    id: 'ID (matches existing assets)',
     name: 'Name',
     status: 'Status',
     owner: 'Verantwortliche Person (E-Mail oder ID)',
@@ -118,7 +121,8 @@ export const importDe: Widen<typeof importEn> = {
   matchOn: 'Bestehende Assets erkennen anhand',
   matchOnHint: 'Zeilen, deren Wert zu einem bestehenden Asset dieses Typs passt, aktualisieren dieses Asset.',
   needName: 'Ordnen Sie eine Spalte dem Feld "Name" zu, um Assets zu erstellen.',
-  needIdColumn: 'Für die Zuordnung per ID braucht es eine Spalte namens "id".',
+  needIdColumn: 'Ordnen Sie eine Spalte dem Feld "ID" zu, um bestehende Assets per ID zu erkennen.',
+  idOnlyForUpsert: 'Die Spalte "ID" dient nur dazu, bestehende Assets zu finden. Im Modus "Nur neue Assets erstellen" wird sie ignoriert.',
   needMatchColumn: 'Ordnen Sie eine Spalte {field} zu, um bestehende Assets zu erkennen.',
   dryRun: 'Probelauf starten',
   count: {

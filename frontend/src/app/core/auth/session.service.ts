@@ -44,6 +44,18 @@ export class Session {
     this.modules.set(res.items);
   }
 
+  /**
+   * Reloads the principal and the modules after a module was enabled or disabled: wildcard grants
+   * (`*`, `isms.*`) are expanded against the permission catalog of the enabled modules, so the
+   * effective permissions change too. Keeps the current state when the reload fails.
+   */
+  async refresh(): Promise<void> {
+    const me = await this.meta.me({ silent: true });
+    this.me.set(me);
+    this.loading = Promise.resolve(me);
+    await this.reloadModules();
+  }
+
   /** Called after login/setup verification returned a fresh `Me`. */
   async signedIn(me: Me): Promise<void> {
     this.me.set(me);

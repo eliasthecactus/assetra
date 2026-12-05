@@ -41,7 +41,7 @@ FieldType = Literal[
 ]
 Sensitivity = Literal["public", "internal", "confidential"]
 
-FIELD_NAME_RE = re.compile(r"^[a-z][a-z0-9_]{0,62}$")
+FIELD_NAME_RE = re.compile(r"[a-z][a-z0-9_]{0,62}")  # use fullmatch
 # Names of core asset columns / filter fields; attributes must not shadow them.
 RESERVED_FIELD_NAMES = frozenset(
     {

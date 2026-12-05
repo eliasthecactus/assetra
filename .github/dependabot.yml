@@ -25,6 +25,9 @@ updates:
         update-types: ["version-update:semver-major"]
       - dependency-name: "angular-eslint"
         update-types: ["version-update:semver-major"]
+      # The Angular 21 compiler requires TypeScript >=5.9 <6
+      - dependency-name: "typescript"
+        update-types: ["version-update:semver-major"]
       # @angular/build 21 requires vitest ^4
       - dependency-name: "vitest"
         update-types: ["version-update:semver-major"]

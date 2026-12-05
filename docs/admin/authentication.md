@@ -215,9 +215,9 @@ sides: [Microsoft Entra ID](oidc-entra.md), [Authentik](oidc-authentik.md), [Key
 |---|---|---|
 | Provider | `preset` | `entra`, `authentik`, `keycloak` or `generic`. All presets default to the scopes `openid profile email` and the groups claim `groups`; the UI pre-fills an issuer template. |
 | Name | `name` | Label of the sign-in button. |
-| Identifier | `id` | Lowercase slug, part of the redirect URI, cannot be changed later and cannot be `local`. |
-| Tenant ID or domain | – | Entra ID only; fills in the issuer. |
-| Issuer URL | `issuer` | Must match the `issuer` in the provider's discovery document. Entra ID: exactly `https://login.microsoftonline.com/<tenant>/v2.0`. |
+| Identifier | `id` | 2 to 63 characters: lowercase letters, digits, `-` and `_`, starting with a letter (`^[a-z][a-z0-9_-]{1,62}$`); not `local`. Part of the redirect URI, cannot be changed later. The form proposes one from the name and checks the same rule. |
+| Directory (tenant) ID | – | Entra ID only, required: the tenant GUID (a domain is refused by the form); fills in the issuer. |
+| Issuer URL | `issuer` | Must match the `issuer` in the provider's discovery document. Entra ID: exactly `https://login.microsoftonline.com/<tenant GUID>/v2.0` (see [Microsoft Entra ID](oidc-entra.md)). |
 | Client ID | `client_id` | |
 | Client secret | `client_secret` | Write-only. See below. |
 | Scopes | `scopes` | Space-separated in the UI. `openid` is required by the protocol. |

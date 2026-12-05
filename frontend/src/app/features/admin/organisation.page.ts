@@ -49,7 +49,7 @@ interface TagDraft {
   id: string | null;
   name: string;
   colour: string;
-  scope: string;
+  scope: string | null;
 }
 
 /** Org units (tree) and tags. */
@@ -169,12 +169,18 @@ interface TagDraft {
           </div>
           <div class="field">
             <label for="tag-scope">{{ 'admin.org.tagScope' | t }}</label>
-            <input
-              id="tag-scope"
+            <p-select
+              inputId="tag-scope"
               name="scope"
-              pInputText
+              data-testid="tag-scope"
+              [options]="scopeOptions()"
+              optionLabel="label"
+              optionValue="value"
               [(ngModel)]="tag.scope"
-              aria-describedby="tag-scope-help"
+              [showClear]="true"
+              [filter]="true"
+              [placeholder]="'admin.org.tagScopeAny' | t"
+              appendTo="body"
               [fluid]="true"
             />
             <span class="help" id="tag-scope-help">{{ 'admin.org.tagScopeHelp' | t }}</span>
@@ -204,7 +210,7 @@ interface TagDraft {
           <ng-template #body let-tg>
             <tr>
               <td><span class="tag-dot" [style.background]="tg.colour" aria-hidden="true"></span>{{ tg.name }}</td>
-              <td>{{ tg.scope || '–' }}</td>
+              <td>{{ tg.scope ? scopeLabel(tg.scope) : ('admin.org.tagScopeAny' | t) }}</td>
               <td>{{ tg.usage }}</td>
               <td class="nowrap">
                 <p-button
@@ -290,9 +296,30 @@ export class OrganisationPage implements OnInit {
       .map((r) => ({ value: r.unit.id, label: `${'  '.repeat(r.depth)}${r.unit.name}` }));
   });
 
+  /**
+   * Tag scope choices: an asset type restricts the tag to that type and its subtypes. A scope that
+   * is no longer in the catalog (type of a disabled module) stays selectable by its key.
+   */
+  protected readonly scopeOptions = computed(() => {
+    const options = this.catalog
+      .types()
+      .map((t) => ({ value: t.key, label: `${t.name} (${t.key})` }))
+      .sort((a, b) => a.label.localeCompare(b.label));
+    const current = this.editingScope();
+    if (current && !options.some((o) => o.value === current)) options.unshift({ value: current, label: current });
+    return options;
+  });
+  private readonly editingScope = signal<string | null>(null);
+
   ngOnInit(): void {
     void this.loadUnits();
     void this.loadTags();
+    void this.catalog.loadTypes().catch(() => undefined);
+  }
+
+  protected scopeLabel(key: string): string {
+    const t = this.catalog.type(key);
+    return t ? `${t.name} (${key})` : key;
   }
 
   protected kindLabel(kind: string): string {
@@ -304,7 +331,7 @@ export class OrganisationPage implements OnInit {
   }
 
   private emptyTag(): TagDraft {
-    return { id: null, name: '', colour: '#6366f1', scope: '' };
+    return { id: null, name: '', colour: '#6366f1', scope: null };
   }
 
   private async loadUnits(): Promise<void> {
@@ -377,17 +404,19 @@ export class OrganisationPage implements OnInit {
 
   protected resetTag(): void {
     this.tag = this.emptyTag();
+    this.editingScope.set(null);
   }
 
   protected editTag(t: TagInfo): void {
-    this.tag = { id: t.id, name: t.name, colour: t.colour || '#6366f1', scope: t.scope ?? '' };
+    this.tag = { id: t.id, name: t.name, colour: t.colour || '#6366f1', scope: t.scope || null };
+    this.editingScope.set(t.scope || null);
     document.getElementById('tag-name')?.focus();
   }
 
   protected async saveTag(): Promise<void> {
     const name = this.tag.name.trim();
     if (!name) return;
-    const body = { name, colour: this.tag.colour, scope: this.tag.scope.trim() || null };
+    const body = { name, colour: this.tag.colour, scope: this.tag.scope || null };
     this.busy.set(true);
     try {
       if (this.tag.id) await this.admin.updateTag(this.tag.id, body);

@@ -18,6 +18,7 @@ from typing import Any, Literal
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from assetra.core import history
 from assetra.core.assets import query as asset_query
 from assetra.core.assets.service import (
     AssetState,
@@ -139,6 +140,43 @@ async def export_assets(
             attrs = item["attributes"]
             cells.extend(format_value(fdef, attrs.get(name)) for name, fdef in attr_cols)
             yield _csv_line(cells)
+
+
+async def count_export(
+    session: AsyncSession,
+    ctx: AuthContext,
+    *,
+    type_key: str | None = None,
+    filter_expr: str | None = None,
+    q: str | None = None,
+) -> int:
+    """Number of assets ``export_assets`` returns for the same arguments."""
+    reg = await get_registry(session)
+    query = asset_query.AssetQuery(
+        simple={"type": type_key} if type_key else {}, filter=filter_expr or None, q=q or None
+    )
+    conds = asset_query.conditions(session, ctx, reg, query)
+    return int(await session.scalar(select(func.count()).select_from(Asset).where(*conds)) or 0)
+
+
+async def record_export(
+    session: AsyncSession,
+    ctx: AuthContext,
+    *,
+    fmt: str,
+    type_key: str | None,
+    filter_expr: str | None,
+    q: str | None,
+    rows: int,
+) -> None:
+    """Audit an export (API, UI and CLI alike): who, format, selection and row count. Caller commits."""
+    await history.record(
+        session,
+        ctx,
+        entity_type="export",
+        action="exported",
+        diff={"format": fmt, "type": type_key, "filter": filter_expr, "q": q, "rows": rows},
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -447,6 +485,27 @@ async def import_assets(
                     raise ValidationFailed(
                         "ambiguous match", errors=[{"field": match_on, "message": "matches several assets"}]
                     )
+                if match_on and data.get("id"):
+                    # ``id`` only identifies an asset; it is never written
+                    by_id = (
+                        existing
+                        if match_on == "id"
+                        else await _find_existing(session, reg, opts.type_key, "id", data)
+                    )
+                    if by_id is None:
+                        raise ValidationFailed(
+                            "unknown id",
+                            errors=[
+                                {"field": "id", "message": f"no asset of type {opts.type_key!r} with this id"}
+                            ],
+                        )
+                    if existing is not by_id:
+                        raise ValidationFailed(
+                            "id mismatch",
+                            errors=[
+                                {"field": "id", "message": f"does not match the asset found by {match_on}"}
+                            ],
+                        )
                 if existing is None:
                     payload = {k: v for k, v in data.items() if k != "id"}
                     payload["type_key"] = opts.type_key

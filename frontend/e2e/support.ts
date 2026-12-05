@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { test as base, expect, Locator, Page } from '@playwright/test';
+import { APIResponse, test as base, expect, Locator, Page } from '@playwright/test';
 import { Secret, TOTP } from 'otpauth';
 
 /**
@@ -47,7 +47,9 @@ export function setupToken(): string {
   return token;
 }
 
-interface Account {
+export interface Account {
+  /** Key of the account file in the run directory (`admin`, `second`, ...). */
+  key?: string;
   username: string;
   displayName: string;
   password: string;
@@ -56,15 +58,16 @@ interface Account {
   usedSteps: number[];
 }
 
-const accountFile = () => join(workDir(), 'admin-account.json');
+const accountFile = (key = 'admin') => join(workDir(), `${key}-account.json`);
 
 /** Test credentials of this run: generated once, kept in the run's working directory only. */
 export function account(): Account {
   if (existsSync(accountFile())) return JSON.parse(readFileSync(accountFile(), 'utf8')) as Account;
   const acc: Account = {
+    key: 'admin',
     username: 'e2e-admin',
     displayName: 'E2E Admin',
-    password: `${randomBytes(18).toString('base64url')}-Aa1`,
+    password: newPassword(),
     totpSecret: null,
     usedSteps: [],
   };
@@ -72,16 +75,53 @@ export function account(): Account {
   return acc;
 }
 
+function newPassword(): string {
+  return `${randomBytes(18).toString('base64url')}-Aa1`;
+}
+
 export function saveAccount(acc: Account): void {
-  writeFileSync(accountFile(), JSON.stringify(acc, null, 2), { mode: 0o600 });
+  writeFileSync(accountFile(acc.key), JSON.stringify(acc, null, 2), { mode: 0o600 });
+}
+
+function reload(acc: Account): Account {
+  const file = accountFile(acc.key);
+  return existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as Account) : acc;
+}
+
+/**
+ * A second local administrator of this run (created once with the operator CLI
+ * `assetra create-break-glass`, the documented way to add local accounts). Used where two people are
+ * needed, e.g. four-eyes approvals.
+ */
+export function secondAccount(): Account {
+  const file = accountFile('second');
+  if (existsSync(file)) return JSON.parse(readFileSync(file, 'utf8')) as Account;
+  const acc: Account = {
+    key: 'second',
+    username: 'e2e-ciso',
+    displayName: 'E2E CISO',
+    password: newPassword(),
+    totpSecret: null,
+    usedSteps: [],
+  };
+  const out = execFileSync(
+    'uv',
+    ['run', '--quiet', 'assetra', 'create-break-glass', '--username', acc.username, '--display-name', acc.displayName, '--password-stdin'],
+    { cwd: BACKEND_DIR, env: { ...process.env, ...backendEnv() }, input: `${acc.password}\n`, encoding: 'utf8' },
+  );
+  const secret = /TOTP secret:\s*([A-Z2-7]+=*)/.exec(out)?.[1];
+  if (!secret) throw new Error(`create-break-glass printed no TOTP secret: ${out}`);
+  acc.totpSecret = secret;
+  saveAccount(acc);
+  return acc;
 }
 
 /**
  * A TOTP code the server has not seen yet. The server accepts the current step ±1 and every
  * step once, so this uses the current or the next step and waits for a new one if both are used.
  */
-export async function freshTotp(): Promise<string> {
-  const acc = account();
+export async function freshTotp(who: Account = account()): Promise<string> {
+  const acc = reload(who);
   if (!acc.totpSecret) throw new Error('TOTP is not enrolled yet');
   const totp = new TOTP({ secret: Secret.fromBase32(acc.totpSecret), digits: 6, period: 30, algorithm: 'SHA1' });
   for (;;) {
@@ -106,12 +146,43 @@ export async function chooseOption(page: Page, select: Locator, label: string | 
 }
 
 /** Signs in through the local login form. */
-export async function login(page: Page): Promise<void> {
-  const acc = account();
+export async function login(page: Page, acc: Account = account()): Promise<void> {
   await page.locator('#login-username').fill(acc.username);
   await page.locator('#login-password').fill(acc.password);
-  await page.locator('#login-code').fill(await freshTotp());
+  await page.locator('#login-code').fill(await freshTotp(acc));
   await page.getByTestId('login-submit').click();
+}
+
+/**
+ * JSON API call with the page's session cookie and the CSRF header (as the Angular app sends it),
+ * for test preparation and for checks the UI deliberately does not offer.
+ */
+export async function api(
+  page: Page,
+  method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
+  path: string,
+  data?: unknown,
+): Promise<APIResponse> {
+  const cookies = await page.context().cookies(BASE_URL);
+  const xsrf = cookies.find((c) => c.name === 'XSRF-TOKEN')?.value ?? '';
+  return page.request.fetch(`${BASE_URL}/api/v1${path}`, {
+    method,
+    data: data === undefined ? undefined : JSON.stringify(data),
+    headers: { 'Content-Type': 'application/json', 'X-XSRF-TOKEN': xsrf },
+  });
+}
+
+/** JSON body of a successful API call (fails the test with the problem otherwise). */
+export async function apiJson<T>(page: Page, method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, data?: unknown): Promise<T> {
+  const res = await api(page, method, path, data);
+  expect(res.ok(), `${method} ${path}: ${res.status()} ${await res.text()}`).toBe(true);
+  return (await res.json()) as T;
+}
+
+/** Re-authenticates the page's session (sensitive admin actions need one within 10 minutes). */
+export async function reauth(page: Page, acc: Account = account()): Promise<void> {
+  const res = await api(page, 'POST', '/auth/reauth', { password: acc.password, code: await freshTotp(acc) });
+  expect(res.status(), await res.text()).toBe(204);
 }
 
 /**

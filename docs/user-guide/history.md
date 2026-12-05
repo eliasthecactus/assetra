@@ -21,7 +21,8 @@ Instance-wide events such as sign-ins, role changes, module changes and type des
 Open an asset and select **History**. Each entry shows:
 
 - the action: **Created**, **Updated**, **Deleted**, **Restored** or **Purged**;
-- a red **High** tag for high-severity events (purges, lowering the protection requirements of a crown jewel);
+- a red **High** tag for high-severity events (purges, lowering the protection requirements of a crown jewel,
+  approving or rejecting such a change);
 - the time, the name of the actor and the source;
 - the **Reason**, if one was entered;
 - the diff: one line per changed field, `old → new`, with `∅` for "no value".
@@ -58,6 +59,9 @@ The same timeline contains events of related records, shown with the generic act
   `to_id`, `attributes`, `valid_from` and `valid_to`. The event appears on both assets of the relation.
 - **Protection requirements changed** (ISMS): shown as **Updated** with the keys `confidentiality`, `integrity`,
   `availability` (values 1 to 4), `override` and `justification`.
+- **Change request for a crown jewel** (ISMS): shown with the actions `requested`, `approved`, `rejected` and
+  `withdrawn` and the keys `status`, `requested`, `before` and `after`. The reason is the requester's comment, or the
+  decision comment. See [Crown jewels and approval](isms.md#crown-jewels-and-approval).
 
 ### Confidential values
 

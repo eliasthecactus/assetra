@@ -68,6 +68,54 @@ async def test_admin_endpoints_need_permissions(
         assert (await anon.get("/api/v1/admin/users")).status_code == 401
 
 
+def test_permission_wildcards_match_whole_modules() -> None:
+    from assetra.core.rbac import is_known_permission, permission_matches
+
+    assert permission_matches("*", "isms:read")
+    assert permission_matches("isms.*", "isms:read")
+    assert permission_matches("isms.*", "isms.risk:accept")
+    assert permission_matches("assets.*", "assets.confidential:read")
+    assert permission_matches("admin.*", "admin.users:manage")
+    assert not permission_matches("isms.*", "ismsx:read")
+    assert not permission_matches("isms.*", "assets:read")
+    assert not permission_matches("assets:read", "assets:write")
+    catalog = ["assets:read", "assets.confidential:read", "admin.users:manage", "isms:read"]
+    assert is_known_permission("isms.*", catalog)
+    assert is_known_permission("admin.*", catalog)
+    assert is_known_permission("*", catalog)
+    assert not is_known_permission("nope.*", catalog)
+    assert not is_known_permission(".*", catalog)
+    assert not is_known_permission("admin.users.*", catalog)  # only whole modules
+    assert not is_known_permission("isms:*", catalog)
+
+
+async def test_roles_accept_module_wildcards(
+    app: FastAPI, client: httpx.AsyncClient, runtime: Runtime
+) -> None:
+    await run_setup(client, runtime)
+    r = await client.post(
+        "/api/v1/admin/roles",
+        json={"key": "readers", "name": "Readers", "permissions": ["assets.*", "types:read"]},
+        headers=xsrf(client),
+    )
+    assert r.status_code == 201, r.text
+    assert r.json()["permissions"] == ["assets.*", "types:read"]
+    for bad in ("nope.*", "assets:*", "admin.users.*"):
+        r = await client.patch(
+            "/api/v1/admin/roles/readers", json={"permissions": [bad]}, headers=xsrf(client)
+        )
+        assert r.status_code == 422, bad
+        assert r.json()["errors"][0]["message"] == f"unknown permission {bad!r}"
+    user = await make_local_user(runtime, "rita", roles=["readers"])
+    async with new_client(app) as c:
+        await login(c, user)
+        perms = set((await c.get("/api/v1/meta/me")).json()["permissions"])
+        assert {"assets:read", "assets:write", "assets:export", "assets.confidential:read"} <= perms
+        assert "admin.users:manage" not in perms
+        assert (await c.get("/api/v1/assets")).status_code == 200
+        assert (await c.get("/api/v1/admin/roles")).status_code == 403
+
+
 async def test_roles_builtin_readonly_custom_crud_and_no_escalation(
     app: FastAPI, client: httpx.AsyncClient, runtime: Runtime
 ) -> None:

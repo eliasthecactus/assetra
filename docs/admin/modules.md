@@ -1,8 +1,8 @@
 # Modules
 
 Everything beyond the core (assets, types, relations, users, history) is a module. Assetra 1.0 ships six first-party
-modules that add asset types, relation types and, in the case of ISMS, permissions, API routes, pages and a database
-migration. **Administration → Modules** (permission `admin.modules:manage`) enables and disables them at runtime; the
+modules that add asset types, relation types and, in the case of ISMS, permissions, API routes, pages and database
+migrations. **Administration → Modules** (permission `admin.modules:manage`) enables and disables them at runtime; the
 setup wizard and the command line do the same. Disabling a module hides it but never deletes data.
 
 ## First-party modules
@@ -14,7 +14,7 @@ setup wizard and the command line do the same. Disabling a module hides it but n
 | Internet assets (`assets_web`) | enabled | Types `internet_asset` (abstract) → `domain`, `tls_certificate`. Relation types `resolves_to` (domain resolves to an asset), `secured_by` (asset is secured by a TLS certificate). |
 | Applications (`assets_apps`) | enabled | Types `software` (abstract) → `application`; `interface` (abstract) → `api_endpoint`; `commercial` (abstract) → `licence` (Software licence / contract). Relation types `exposed_by` (API endpoint is exposed by an application), `consumes` (asset consumes an API endpoint), `licensed_by` (application is licensed by a licence). |
 | Cloud resources (`assets_cloud`) | **disabled** | Types `cloud_object` (abstract) → `cloud_subscription`, `cloud_resource`. No relation types. |
-| ISMS (`isms`) | enabled | Types `primary_asset` (abstract) → `business_process`, `information_asset`. Relation types `processes` (business process processes information asset), `stored_in` (information asset is stored in an asset). Permissions `isms:read`, `isms:write`, `isms:approve`. API routes under `/api/v1/isms`, the **ISMS** menu entry and the **Protection** tab on assets. One database migration (protection requirements table). |
+| ISMS (`isms`) | enabled | Types `primary_asset` (abstract) → `business_process`, `information_asset`. Relation types `processes` (business process processes information asset), `stored_in` (information asset is stored in an asset). Permissions `isms:read`, `isms:write`, `isms:approve`. API routes under `/api/v1/isms`, the menu entries **ISMS** and **ISMS approvals** and the **Protection** tab on assets. Two database migrations (protection requirements, change requests for crown jewels). |
 
 All six modules depend only on the core (`core>=1.0`), not on each other, so any combination works. The core itself
 provides the types `organisation` (abstract), `location` and `supplier` and the relation types `depends_on`,
@@ -31,11 +31,15 @@ asks for confirmation: "Disable the module {name}? Its pages, types and jobs are
 Enabling and disabling do not require re-authentication; they are recorded in the [audit log](audit-log.md) with
 entity type `module` and actions `enabled` / `disabled`.
 
+After a change on this page, the interface reloads your own permissions and the module list right away: menu entries
+and permissions that come from wildcards (`*`, `isms.*`) appear or disappear without reloading the page. Other users
+signed in at the time see the change after their next page load.
+
 ## What enabling does
 
 1. Checks that every module it depends on is enabled in a sufficient version. Otherwise `409 conflict` with
    `missing`, for example `{"missing": ["assets_it>=1.0"]}` ("Enable the missing dependencies first.").
-2. Runs the module's database migrations (only ISMS has one in 1.0).
+2. Runs the module's database migrations (only ISMS has migrations in 1.0).
 3. Loads its asset and relation types (types that were disabled become `enabled: true` again; custom fields added in
    the type designer are kept).
 4. Adds its permissions to the catalog, so they can be used in roles and token scopes.
@@ -55,7 +59,7 @@ entity type `module` and actions `enabled` / `disabled`.
 5. Its permissions leave the catalog. Roles keep the permission strings, so re-enabling the module restores the
    access exactly as before; while disabled, new roles and tokens cannot use those permissions.
 6. **Data stays untouched**: existing assets of its types remain in the inventory and stay readable, relations and
-   history are kept, and module tables (ISMS protection requirements) are not dropped.
+   history are kept, and module tables (ISMS protection requirements and change requests) are not dropped.
 
 Re-enabling a module therefore returns everything to the previous state. Uninstalling a module and purging its data
 are not available in 1.0.

@@ -489,6 +489,9 @@ id,type_key,name,status,owner,org_unit,location,criticality,tags,attr.serial_num
 01a241ea-1a6f-7ab1-832d-1801bfcdd132,laptop,NB-0042,in_use,,,,medium,finance,5CG1234XYZ,,...
 ```
 
+Every export is recorded in the audit log before the download starts (entity type `export`, source `api`, with the
+format, the selection and the number of exported assets).
+
 Exports are streamed and limited to your role scopes; cells that could be read as spreadsheet formulas are prefixed
 with `'`. The file can be imported again.
 

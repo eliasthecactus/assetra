@@ -30,11 +30,20 @@ export ASSETRA_TOKEN=ast_xxx   # a personal or service-account token
 | `/api/v1/openapi.json` | The OpenAPI 3.1 document generated from the code. It is the source of the generated Angular client and is diffed in CI against the contract. |
 | `/api/v1/docs` | Swagger UI for exploring the API in the browser. Its assets load from `cdn.jsdelivr.net`, so the browser needs access to that CDN. |
 
-Both are reachable without signing in. The document does not declare a security scheme, so Swagger UI has no
-**Authorize** button: **Try it out** works when you are signed in to Assetra in the same browser for read requests
-(the session cookie is sent along), while unsafe requests from Swagger UI fail the XSRF check. Use curl or a script
-with a bearer token for anything else. You can also write the document to a file without a running server or
-database:
+Both are reachable without signing in. The document declares two security schemes, and every operation that needs
+authentication lists both as alternatives (public ones such as `POST /auth/login` or `GET /meta/version` list none):
+
+| Scheme | Type | Use |
+|---|---|---|
+| `bearerAuth` | HTTP bearer | An API token, `Authorization: Bearer ast_...` |
+| `cookieAuth` | API key in the cookie `assetra_session` | The browser session; unsafe methods also need the `X-XSRF-TOKEN` header |
+
+Swagger UI therefore shows an **Authorize** button and a lock on each protected operation. To try requests, select
+**Authorize**, paste a [personal API token](../user-guide/profile.md#personal-api-tokens) (the value starting with `ast_`) under
+`bearerAuth` and confirm; **Try it out** then works for reads and writes alike, with the token's permissions. Without
+a token, read requests still work when you are signed in to Assetra in the same browser (the session cookie is sent
+along), while unsafe requests fail the XSRF check. You can also write the document to a file without a running
+server or database:
 
 ```bash
 assetra openapi --out openapi.json

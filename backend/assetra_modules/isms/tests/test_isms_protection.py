@@ -153,12 +153,13 @@ async def test_permissions_and_crown_jewel_approval(
     assert (await put(api, proc, confidentiality=4)).status_code == 403
     use(app, user(pid, "assets:read", "isms:read", "isms:write"))
     assert (await put(api, proc, confidentiality=4)).status_code == 200
-    r = await put(api, proc, confidentiality=2)
-    assert r.status_code == 403 and r.json()["missing"] == ["isms:approve"]
+    # lowering a crown jewel is held back, even for holders of isms:approve (four-eyes principle)
     use(app, user(pid, "assets:read", "isms:read", "isms:write", "isms:approve"))
-    assert (await put(api, proc, confidentiality=2)).status_code == 200
+    r = await put(api, proc, confidentiality=2)
+    assert r.status_code == 202 and r.json()["status"] == "pending"
+    assert (await get(api, proc))["effective"] == cia(4, None, None)
     overview = (await api.get(f"{API}/isms/overview")).json()
-    assert overview["crown_jewels"] == []
+    assert [c["name"] for c in overview["crown_jewels"]] == ["Treasury"]
 
 
 async def test_routes_404_while_disabled(

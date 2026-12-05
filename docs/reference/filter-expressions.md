@@ -62,8 +62,8 @@ type:laptop OR type:desktop AND status:in_repair
 | Operator | Meaning |
 | --- | --- |
 | `:` `=` | equals |
-| `!=` | not equal; see [Missing values](#missing-values) |
-| `>` `>=` `<` `<=` | comparisons (numbers, dates, criticality, text) |
+| `!=` | not equal; includes assets without a value, see [Missing values](#missing-values) |
+| `>` `>=` `<` `<=` | comparisons (numbers, dates, criticality, text); never match assets without a value |
 | `~` | contains, case-insensitive |
 | `has:` | the field has a value |
 | `missing:` | the field has no value |
@@ -75,13 +75,13 @@ with "operator '~' is not supported for criticality".
 
 | Field | Value | Operators | Behaviour |
 | --- | --- | --- | --- |
-| `type` | type key | `:` `=` `!=` | Includes all subtypes: `type:device` matches laptops, servers, VMs, ... `!=` excludes the type and its subtypes. An unknown key matches nothing (no error). |
+| `type` | type key | `:` `=` `!=` | Includes all subtypes: `type:device` matches laptops, servers, VMs, ... `!=` excludes the type and its subtypes. An unknown key fails with "unknown type 'x'" (`422`). |
 | `status` | lifecycle state key | `:` `=` `!=` `~` `>` `>=` `<` `<=` | Equality is **case-sensitive** (`status:in_use`). `~` ignores case. Comparisons are textual. |
 | `name` | text | `:` `=` `!=` `~` `>` `>=` `<` `<=` | Equality ignores case: `name:nb-0001` finds `NB-0001`. Comparisons are textual and case-sensitive. |
 | `owner` | `me`, a principal ID or an email address | `:` `=` `!=` | `owner:me` is the caller. Email is compared ignoring case. Display names are not supported. |
 | `org_unit` | org unit name or ID | `:` `=` `!=` | Name ignores case. Only this org unit, not its children. |
 | `location` | name or ID of a **Location** asset | `:` `=` `!=` | Name ignores case. |
-| `criticality` | `low`, `medium`, `high`, `very_high` | `:` `=` `!=` `>` `>=` `<` `<=` | Comparisons follow the order low < medium < high < very_high. Assets **without** criticality rank below `low`: `criticality<medium` also matches them. |
+| `criticality` | `low`, `medium`, `high`, `very_high` | `:` `=` `!=` `>` `>=` `<` `<=` | Comparisons follow the order low < medium < high < very_high. Assets **without** criticality never match a comparison: `criticality<medium` matches only `low`. Use `missing:criticality` for them. |
 | `tag` | tag name | `:` `=` `!=` | Assets carrying the tag; name ignores case. |
 | `created_at`, `updated_at` | `YYYY-MM-DD` or ISO 8601 timestamp | `:` `=` `!=` `>` `>=` `<` `<=` | A date means the whole day in UTC: `created_at:2026-12-04` is that day, `created_at>2026-12-04` is from 5 December on, `created_at<=2026-12-04` up to the end of 4 December. A timestamp without offset is UTC. |
 
@@ -122,26 +122,30 @@ of them (`~`), otherwise text.
 
 ## Missing values
 
-Conditions on a field without value are neither true nor false. This matters for negation:
+A field without value never equals anything. Every negation counts such a condition as "does not match", so
+negations **include** assets without a value, while positive conditions never match them:
 
 | Expression | Matches assets without a value? |
 | --- | --- |
-| `attr.encryption != BitLocker` (text, number, list fields) | yes |
-| `owner != alice@example.ch`, `org_unit != Finance`, `location != HQ`, `criticality != low`, `tag != pilot` | yes |
-| `attr.sso != true` (yes/no fields) | **no** |
-| `NOT attr.encryption:BitLocker` | **no** |
-| `NOT org_unit:Finance`, `NOT owner:...`, `NOT location:...`, `NOT criticality:low` | **no** |
-| `NOT tag:pilot`, `NOT has:...` | yes |
+| `attr.encryption:BitLocker`, `attr.encryption ~ Bit`, `owner:alice@example.ch` | no |
+| `attr.encryption != BitLocker` (any field type, yes/no fields included), `owner != alice@example.ch`, `org_unit != Finance`, `location != HQ`, `criticality != low`, `tag != pilot` | yes |
+| `NOT attr.encryption:BitLocker`, `NOT org_unit:Finance`, `NOT criticality:low`, `NOT tag:pilot`, `NOT attr.os ~ win` | yes |
+| `attr.cpu_cores < 8`, `attr.warranty_until < 2027-01-01`, `criticality < medium` (all ordering comparisons) | no |
 | `missing:attr.encryption` | only those |
 
-Rule of thumb: `!=` includes assets without a value, `NOT` (except on `tag`, `has:` and `missing:`) does not.
-
-When in doubt, state it explicitly:
+Rule of thumb: `!=` and `NOT` include assets without a value; `:`, `=`, `~` and the ordering comparisons `>`, `>=`,
+`<`, `<=` exclude them. To leave out assets without a value from a negation, or to add them to a comparison, say so
+explicitly:
 
 ```text
-type:laptop AND (missing:attr.encryption OR attr.encryption != BitLocker)
-type:application AND (missing:attr.sso OR attr.sso:false)
+type:laptop has:attr.encryption attr.encryption != BitLocker
+type:server (missing:attr.cpu_cores OR attr.cpu_cores < 8)
 ```
+
+!!! note "Changed in 1.0.1"
+    In 1.0.0, `NOT` (except on `tag`, `has:` and `missing:`) and `!=` on yes/no fields left out assets without a
+    value, assets without criticality ranked below `low` in comparisons, and an unknown type key matched nothing.
+    Saved views that relied on this behaviour may return different results now.
 
 ## Free text
 
@@ -188,6 +192,7 @@ An invalid expression returns `422` with a problem document. The message names t
 | `expected a value` | operator without value | `name~` |
 | `expected a field name` | `has:` or `missing:` without field | `has:` |
 | `unknown field 'x'` | not a core field and not `attr.<name>` | `os:macOS` |
+| `unknown type 'x'` | no asset type has this key | `type:laptops` |
 | `unknown attribute 'x'` | no type has this field | `attr.colour:red` |
 | `attribute 'x' is confidential` | see above | `attr.allowed_sources ~ 10.` |
 | `operator 'x' is not supported for <field>` | operator not valid for the field | `attr.cost:100`, `tag~pil` |
@@ -226,8 +231,8 @@ example `criticality: criticality must be one of low, medium, high, very_high`.
 | Laptops of Finance at HQ Zurich | `type:laptop org_unit:Finance location:"HQ Zurich"` |
 | Assets tagged `pilot` but not `retired-soon` | `tag:pilot tag!=retired-soon` |
 | Untagged assets | `missing:tag` |
-| Laptops without disk encryption recorded as BitLocker or FileVault | `type:laptop NOT (attr.encryption:BitLocker OR attr.encryption:FileVault)` |
-| Same, including laptops without value | `type:laptop (missing:attr.encryption OR (attr.encryption!=BitLocker attr.encryption!=FileVault))` |
+| Laptops whose disk encryption is neither BitLocker nor FileVault, including laptops without value | `type:laptop NOT (attr.encryption:BitLocker OR attr.encryption:FileVault)` |
+| Same, only laptops with a value | `type:laptop has:attr.encryption NOT (attr.encryption:BitLocker OR attr.encryption:FileVault)` |
 | Warranty expired | `attr.warranty_until<2026-12-04` |
 | Domains without auto renew expiring in 2027 | `type:domain attr.auto_renew:false attr.expires_on>=2027-01-01 attr.expires_on<2028-01-01` |
 | Certificates expiring before April 2027 | `type:tls_certificate attr.valid_to<2027-04-01` |

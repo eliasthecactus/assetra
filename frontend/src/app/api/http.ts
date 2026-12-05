@@ -65,6 +65,18 @@ export class ApiHttp {
     );
   }
 
+  /** PUT that also reports the HTTP status (for endpoints answering 200 or 202 with different bodies). */
+  async putWithStatus<T>(path: string, body: unknown, opts?: CallOptions): Promise<{ status: number; body: T }> {
+    const res = await firstValueFrom(
+      this.http.put<T>(API + path, body, {
+        context: ctx(opts),
+        headers: new HttpHeaders(opts?.headers ?? {}),
+        observe: 'response',
+      }),
+    );
+    return { status: res.status, body: res.body as T };
+  }
+
   patch<T>(path: string, body: unknown, opts?: CallOptions): Promise<T> {
     return firstValueFrom(
       this.http.patch<T>(API + path, body, { context: ctx(opts), headers: new HttpHeaders(opts?.headers ?? {}) }),

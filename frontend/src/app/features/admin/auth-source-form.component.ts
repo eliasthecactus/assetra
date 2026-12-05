@@ -19,6 +19,7 @@ import {
 import { I18n, TranslatePipe } from '../../core/i18n/i18n.service';
 import { fieldErrors, problemMessage, problemOf } from '../../core/problem';
 import { CopyButtonComponent } from '../../ui/copy/copy-button.component';
+import { isAuthSourceId, isTenantGuid, suggestAuthSourceId } from './identifiers';
 import { normalizeScope } from './scope';
 import { ScopeEditorComponent } from './scope-editor.component';
 
@@ -33,7 +34,6 @@ export const PRESET_ISSUERS: Record<OidcPreset, string> = {
 };
 
 const DEFAULT_SCOPES = ['openid', 'profile', 'email'];
-const SLUG = /^[a-z0-9][a-z0-9-]{0,62}$/;
 
 interface MappingDraft {
   claim: string;
@@ -129,6 +129,9 @@ export function entraTenant(issuer: string): string {
               (ngModelChange)="idTouched = true"
               [disabled]="!!source()"
               required
+              maxlength="63"
+              autocomplete="off"
+              spellcheck="false"
               [invalid]="!!errors()['id']"
               aria-describedby="as-id-help"
               [fluid]="true"
@@ -147,7 +150,7 @@ export function entraTenant(issuer: string): string {
         <div class="form-grid">
           @if (draft.preset === 'entra') {
             <div class="field">
-              <label for="as-tenant">{{ 'admin.authSources.tenant' | t }}</label>
+              <label for="as-tenant" class="required">{{ 'admin.authSources.tenant' | t }}</label>
               <input
                 id="as-tenant"
                 name="tenant"
@@ -155,10 +158,17 @@ export function entraTenant(issuer: string): string {
                 class="mono"
                 [(ngModel)]="draft.tenant"
                 (ngModelChange)="tenantChanged()"
+                required
+                autocomplete="off"
+                spellcheck="false"
+                placeholder="00000000-0000-0000-0000-000000000000"
+                [invalid]="!!errors()['tenant']"
                 aria-describedby="as-tenant-help"
                 [fluid]="true"
               />
-              <span class="help" id="as-tenant-help">{{ 'admin.authSources.tenantHelp' | t }}</span>
+              <span class="help" [class.error-text]="!!errors()['tenant']" id="as-tenant-help">{{
+                errors()['tenant'] || ('admin.authSources.tenantHelp' | t)
+              }}</span>
             </div>
           }
           <div class="field wide">
@@ -503,13 +513,7 @@ export class AuthSourceFormComponent implements OnInit {
 
   protected suggestId(): void {
     if (this.idTouched || this.source()) return;
-    this.draft.id = this.draft.name
-      .toLowerCase()
-      .normalize('NFKD')
-      .replace(/[̀-ͯ]/g, '')
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-+|-+$/g, '')
-      .slice(0, 63);
+    this.draft.id = suggestAuthSourceId(this.draft.name);
   }
 
   protected addMapping(): void {
@@ -530,8 +534,15 @@ export class AuthSourceFormComponent implements OnInit {
     const errs: Record<string, string> = {};
     const required = this.i18n.t('validation.required');
     if (!this.draft.name.trim()) errs['name'] = required;
-    if (!this.source() && !SLUG.test(this.draft.id)) errs['id'] = this.i18n.t('admin.authSources.idInvalid');
-    if (!/^https:\/\/[^\s<>]+$/.test(this.draft.issuer.trim())) errs['issuer'] = this.i18n.t('admin.authSources.issuerInvalid');
+    if (!this.source() && !isAuthSourceId(this.draft.id)) errs['id'] = this.i18n.t('admin.authSources.idInvalid');
+    if (this.draft.preset === 'entra' && !isTenantGuid(this.draft.tenant)) {
+      errs['tenant'] = this.i18n.t(this.draft.tenant.trim() ? 'admin.authSources.tenantInvalid' : 'validation.required');
+    }
+    if (!/^https:\/\/[^\s<>]+$/.test(this.draft.issuer.trim())) {
+      errs['issuer'] = this.i18n.t('admin.authSources.issuerInvalid');
+    } else if (this.draft.preset === 'entra' && !isTenantGuid(entraTenant(this.draft.issuer))) {
+      errs['issuer'] = this.i18n.t('admin.authSources.entraIssuerInvalid');
+    }
     if (!this.draft.client_id.trim()) errs['client_id'] = required;
     const badRule = this.draft.mappings.findIndex((m) => !m.claim.trim() || !m.value.trim() || !m.role_key.trim());
     if (badRule >= 0) errs['role_mapping'] = this.i18n.t('admin.authSources.ruleIncomplete', { n: badRule + 1 });

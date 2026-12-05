@@ -97,6 +97,34 @@ def test_openapi_without_database(tmp_path: Path, capsys: pytest.CaptureFixture[
     ids = [op["operationId"] for op in ops]
     assert len(ids) == len(set(ids)) and all(ids)
     assert all(op.get("tags") for op in ops)
+    # security schemes: bearer token or session cookie on every operation except the public ones
+    schemes = spec["components"]["securitySchemes"]
+    assert schemes["bearerAuth"] == {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "ast_...",
+        "description": schemes["bearerAuth"]["description"],
+    }
+    assert schemes["cookieAuth"]["in"] == "cookie" and schemes["cookieAuth"]["name"] == "assetra_session"
+    public = {
+        f"{method.upper()} {path}"
+        for path, item in spec["paths"].items()
+        for method, op in item.items()
+        if "security" not in op
+    }
+    assert public == {
+        "GET /api/v1/setup/status",
+        "POST /api/v1/setup/admin",
+        "POST /api/v1/setup/admin/verify",
+        "GET /api/v1/auth/sources",
+        "POST /api/v1/auth/login",
+        "POST /api/v1/auth/logout",
+        "GET /api/v1/auth/oidc/{source_id}/login",
+        "GET /api/v1/auth/oidc/{source_id}/callback",
+        "GET /api/v1/meta/version",
+    }
+    secured = [op["security"] for item in spec["paths"].values() for op in item.values() if "security" in op]
+    assert secured and all(s == [{"bearerAuth": []}, {"cookieAuth": []}] for s in secured)
     assert not (tmp_path / "data").exists()
     # deterministic: CI diffs it against the frontend's copy
     again = tmp_path / "again.json"
@@ -298,7 +326,18 @@ def test_export(settings: Settings, tmp_path: Path, capsys: pytest.CaptureFixtur
     assert code == 0, err
     assert csv_out.splitlines()[0].startswith("id,type_key,name")
 
-    async def exports(s: Any) -> int:
-        return len((await s.scalars(select(ChangeEvent).where(ChangeEvent.entity_type == "export"))).all())
+    async def exports(s: Any) -> list[ChangeEvent]:
+        return list(
+            (
+                await s.scalars(
+                    select(ChangeEvent).where(ChangeEvent.entity_type == "export").order_by(ChangeEvent.id)
+                )
+            ).all()
+        )
 
-    assert db_call(settings, exports) == 2
+    events = db_call(settings, exports)
+    assert [(e.source, e.action, e.diff["format"]) for e in events] == [
+        ("cli", "exported", "json"),
+        ("cli", "exported", "csv"),
+    ]
+    assert events[0].diff["rows"] == len(json.loads(out.read_text()))

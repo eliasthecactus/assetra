@@ -1,5 +1,13 @@
 import { AssetType } from '../../api/models';
-import { buildTypeTree, cleanFieldDef, fromDrafts, splitTypeErrors, validateDraft } from './type-model';
+import {
+  buildTypeTree,
+  cleanFieldDef,
+  fromDrafts,
+  RANGE_TYPES,
+  splitTypeErrors,
+  statusProblem,
+  validateDraft,
+} from './type-model';
 
 function type(key: string, parent: string | null, enabled = true): AssetType {
   return {
@@ -82,5 +90,32 @@ describe('buildTypeTree', () => {
     expect(tree.map((n) => n.key)).toEqual(['device']);
     expect(tree[0].children?.map((n) => n.key)).toEqual(['desktop', 'laptop']);
     expect(tree[0].children?.[0].styleClass).toBe('type-disabled');
+  });
+});
+
+describe('min / max', () => {
+  it('are kept for int and decimal only (the server rejects them on money)', () => {
+    expect([...RANGE_TYPES].sort()).toEqual(['decimal', 'int']);
+    expect(cleanFieldDef({ type: 'decimal', min: 0, max: 1.5 })).toEqual({ type: 'decimal', min: 0, max: 1.5, sensitivity: 'internal' });
+    expect(cleanFieldDef({ type: 'money', min: 0, max: 100 })).toEqual({ type: 'money', sensitivity: 'internal' });
+  });
+
+  it('are not validated for money fields', () => {
+    expect(validateDraft({ name: 'price', def: { type: 'money', min: 10, max: 1 } }, [])).toEqual({});
+    expect(validateDraft({ name: 'ports', def: { type: 'int', min: 10, max: 1 } }, [])).toEqual({ max: 'minMax' });
+  });
+});
+
+describe('statusProblem (server rule ^[a-z][a-z0-9_]{0,39}$)', () => {
+  it('accepts keys up to 40 characters', () => {
+    expect(statusProblem('in_use')).toBeNull();
+    expect(statusProblem('a'.repeat(40))).toBeNull();
+    expect(statusProblem('')).toBeNull();
+  });
+
+  it('reports keys longer than 40 characters separately from pattern errors', () => {
+    expect(statusProblem('a'.repeat(41))).toBe('statusTooLong');
+    expect(statusProblem('In-Use')).toBe('statusPattern');
+    expect(statusProblem('1st')).toBe('statusPattern');
   });
 });

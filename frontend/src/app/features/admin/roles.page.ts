@@ -13,6 +13,7 @@ import { MetaApi } from '../../api/auth.api';
 import { Permission, Role } from '../../api/models';
 import { I18n, TranslatePipe } from '../../core/i18n/i18n.service';
 import { fieldErrors, problemMessage, problemOf } from '../../core/problem';
+import { isRoleKey } from './identifiers';
 
 interface RoleDraft {
   key: string;
@@ -26,7 +27,6 @@ interface PermissionGroup {
   items: Permission[];
 }
 
-const KEY = /^[a-z][a-z0-9_-]{0,62}$/;
 
 /** Roles: built-in roles are read-only; custom roles combine permissions freely. */
 @Component({
@@ -78,6 +78,9 @@ const KEY = /^[a-z][a-z0-9_-]{0,62}$/;
                 [(ngModel)]="draft.key"
                 [disabled]="!sel.isNew"
                 required
+                maxlength="63"
+                autocomplete="off"
+                spellcheck="false"
                 [invalid]="!!errors()['key']"
                 aria-describedby="role-key-help"
                 [fluid]="true"
@@ -328,7 +331,7 @@ export class RolesPage implements OnInit {
     const sel = this.selected();
     if (!sel || this.readOnly()) return;
     const errs: Record<string, string> = {};
-    if (sel.isNew && !KEY.test(this.draft.key)) errs['key'] = this.i18n.t('admin.roles.keyInvalid');
+    if (sel.isNew && !isRoleKey(this.draft.key)) errs['key'] = this.i18n.t('admin.roles.keyInvalid');
     if (!this.draft.name.trim()) errs['name'] = this.i18n.t('validation.required');
     if (!this.draft.permissions.size) errs['permissions'] = this.i18n.t('admin.roles.permissionsRequired');
     this.errors.set(errs);

@@ -17,7 +17,6 @@ import {
   autoMatch,
   formatOf,
   matchOnOptions,
-  normalizeHeader,
   parseCsv,
   parseJsonRecords,
   targetOptions,
@@ -116,13 +115,24 @@ export class ImportWizardPage implements OnInit {
     if (this.mode() === 'upsert') {
       const on = this.matchOn();
       if (on === 'id') {
-        if (!this.headers().some((h) => normalizeHeader(h) === 'id')) return 'import.needIdColumn';
+        if (!mapped.has('id')) return 'import.needIdColumn';
       } else if (!mapped.has(on)) {
         return 'import.needMatchColumn';
       }
     }
     return null;
   });
+
+  /** The file has a column mapped to `id` although the mode only creates (the column is not sent). */
+  protected readonly idIgnored = computed(
+    () => this.mode() === 'create' && Object.values(this.mapping()).includes('id'),
+  );
+  /** Mapping sent to the server: `id` only identifies existing assets, so create mode skips it. */
+  protected readonly requestMapping = computed(() =>
+    this.mode() === 'create'
+      ? Object.fromEntries(Object.entries(this.mapping()).map(([c, t]) => [c, t === 'id' ? '' : t]))
+      : this.mapping(),
+  );
 
   protected readonly busy = signal(false);
   protected readonly preview = signal<ImportResult | null>(null);
@@ -284,7 +294,7 @@ export class ImportWizardPage implements OnInit {
           file,
           type_key: typeKey,
           format: this.format(),
-          mapping: this.mapping(),
+          mapping: this.requestMapping(),
           mode: this.mode(),
           match_on: this.mode() === 'upsert' ? this.matchOn() : 'name',
           dry_run: dryRun,

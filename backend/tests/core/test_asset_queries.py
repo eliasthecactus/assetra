@@ -98,6 +98,62 @@ async def test_filter_expressions(inventory: dict[str, Any], expr: str, expected
     assert await names(inventory["client"], filter=expr) == expected
 
 
+ALL = ["Alpha Laptop", "beta box", "Delta Portal", "Gamma Firewall"]
+
+
+@pytest.mark.parametrize(
+    ("expr", "expected"),
+    [
+        # != and NOT include assets whose field is empty (spec example: laptops without encryption value)
+        ('type:machine AND attr.os != "Windows"', ["beta box", "Gamma Firewall"]),
+        ("type:machine NOT attr.os:Windows", ["beta box", "Gamma Firewall"]),
+        ("NOT (attr.os:Windows OR attr.os:Linux)", ["Delta Portal", "Gamma Firewall"]),
+        ("NOT NOT attr.os:Linux", ["beta box"]),
+        ("NOT attr.hostname:beta", ["Alpha Laptop", "Delta Portal", "Gamma Firewall"]),
+        ("criticality!=high", ["beta box", "Delta Portal", "Gamma Firewall"]),
+        ("NOT criticality:high", ["beta box", "Delta Portal", "Gamma Firewall"]),
+        ("owner!=me@example.org", ["beta box", "Delta Portal", "Gamma Firewall"]),
+        ("NOT owner:me@example.org", ["beta box", "Delta Portal", "Gamma Firewall"]),
+        ("NOT org_unit:Finance", ["beta box", "Delta Portal", "Gamma Firewall"]),
+        ("org_unit!=Finance", ["beta box", "Delta Portal", "Gamma Firewall"]),
+        ('location!="Head office"', ALL),
+        ('NOT location:"Head office"', ALL),
+        ("attr.encrypted!=true", ["Alpha Laptop", "Delta Portal", "Gamma Firewall"]),
+        ("NOT attr.encrypted:true", ["Alpha Laptop", "Delta Portal", "Gamma Firewall"]),
+        ("attr.allowed_sources!=10.20.0.0/16", ["beta box", "Delta Portal", "Gamma Firewall"]),
+        ("NOT attr.allowed_sources:10.20.0.0/16", ["beta box", "Delta Portal", "Gamma Firewall"]),
+        ("attr.ram_gb!=16", ["beta box", "Delta Portal", "Gamma Firewall"]),
+        ("NOT attr.ram_gb>20", ["Alpha Laptop", "Delta Portal", "Gamma Firewall"]),
+        ("NOT tag:Lab", ["beta box", "Delta Portal", "Gamma Firewall"]),
+        ("NOT has:attr.os", ["Delta Portal", "Gamma Firewall"]),
+        # ordering comparisons and ~ never match an empty field
+        ("criticality<medium", ["beta box"]),
+        ("criticality<=very_high", ["Alpha Laptop", "beta box"]),
+        ("criticality>low", ["Alpha Laptop"]),
+        ("attr.ram_gb<100", ["Alpha Laptop", "beta box"]),
+        ("attr.hostname<zzz", ["Alpha Laptop", "beta box"]),
+        ("attr.os~n", ["Alpha Laptop", "beta box"]),
+        ("NOT attr.os~n", ["Delta Portal", "Gamma Firewall"]),
+    ],
+)
+async def test_negation_includes_empty_values(
+    inventory: dict[str, Any], expr: str, expected: list[str]
+) -> None:
+    assert await names(inventory["client"], filter=expr) == expected
+
+
+async def test_unknown_type_is_rejected(inventory: dict[str, Any]) -> None:
+    c = inventory["client"]
+    for params in ({"filter": "type:nope"}, {"filter": "type!=nope"}, {"filter": "type=nope OR name:x"}):
+        r = await c.get(f"{API}/assets", params=params)
+        assert r.status_code == 422, params
+        assert "unknown type 'nope'" in r.json()["detail"]
+    r = await c.get(f"{API}/assets", params={"type": "nope"})
+    assert r.status_code == 422 and r.json()["errors"][0]["field"] == "type"
+    r = await c.get(f"{API}/export", params={"filter": "type:nope"})
+    assert r.status_code == 422
+
+
 async def test_filter_errors_name_position(inventory: dict[str, Any]) -> None:
     r = await inventory["client"].get(f"{API}/assets", params={"filter": "type:laptop AND (status:x"})
     assert r.status_code == 422

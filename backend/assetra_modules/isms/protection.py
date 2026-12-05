@@ -12,20 +12,24 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from sqlalchemy import or_, select
+from sqlalchemy import and_, exists, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from assetra.core import events, history
+from assetra.core.assets.query import decode_cursor, encode_cursor
 from assetra.core.assets.service import AssetState, can_on_state, load_asset, read_filter
 from assetra.core.db import utcnow
-from assetra.core.errors import Forbidden, ValidationFailed
+from assetra.core.errors import Conflict, Forbidden, ValidationFailed
 from assetra.core.models import Asset, Relation
 from assetra.core.rbac import AuthContext
 from assetra.core.types.registry import TypeRegistry, get_registry
+from assetra_modules.isms import approval
 from assetra_modules.isms.models import Protection
 
 DIMENSIONS = ("confidentiality", "integrity", "availability")
-PRIMARY_TYPES = ("business_process", "information_asset")
+# Every type below the abstract ``primary_asset`` (built in: business_process, information_asset; custom
+# types anywhere below it count too).
+PRIMARY_ROOTS = ("primary_asset",)
 SCALE = (
     {"value": 1, "key": "low", "label": "Low"},
     {"value": 2, "key": "medium", "label": "Medium"},
@@ -33,7 +37,6 @@ SCALE = (
     {"value": 4, "key": "very_high", "label": "Very high"},
 )
 CROWN_JEWEL = 4
-APPROVE = "isms:approve"
 _CHUNK = 500
 
 CIA = dict[str, int | None]
@@ -62,7 +65,7 @@ def cia_max(a: Mapping[str, int | None], b: Mapping[str, int | None]) -> CIA:
 
 
 def is_primary(reg: TypeRegistry, type_key: str) -> bool:
-    return reg.is_a(type_key, PRIMARY_TYPES)
+    return reg.is_a(type_key, PRIMARY_ROOTS)
 
 
 def manual_values(row: Protection | None, primary: bool) -> CIA | None:
@@ -159,6 +162,7 @@ async def protection_out(session: AsyncSession, ctx: AuthContext, asset: Asset) 
     up = await upstream(session, reg, asset.id)
     manual = manual_values(row, primary)
     visible = await _visible_ids(session, ctx, reg, [a.id for a, _ in up.sources])
+    pending = await approval.pending_for(session, asset.id)
     return {
         "asset_id": asset.id,
         "is_primary": primary,
@@ -174,6 +178,7 @@ async def protection_out(session: AsyncSession, ctx: AuthContext, asset: Asset) 
         "justification": row.justification if row else None,
         "updated_at": row.updated_at if row else None,
         "updated_by": row.updated_by if row else None,
+        "pending_request": approval.serialize(pending, asset) if pending else None,
     }
 
 
@@ -188,10 +193,32 @@ async def _visible_ids(
     return set((await session.scalars(select(Asset.id).where(Asset.id.in_(ids), pred))).all())
 
 
+def _row_state(row: Protection | None) -> dict[str, Any] | None:
+    if row is None:
+        return None
+    return {**cia_of(row), "override": bool(row.override), "justification": row.justification}
+
+
+def is_crown_jewel(eff: Mapping[str, int | None]) -> bool:
+    return any(eff.get(d) == CROWN_JEWEL for d in DIMENSIONS)
+
+
+@dataclass
+class Outcome:
+    """Result of a protection PUT: applied directly (``protection``) or held back (``change_request``)."""
+
+    protection: dict[str, Any] | None = None
+    change_request: dict[str, Any] | None = None
+
+
 async def set_protection(
     session: AsyncSession, ctx: AuthContext, asset_id: str, data: Mapping[str, Any]
-) -> dict[str, Any]:
-    """PUT semantics: the given ratings replace the stored ones."""
+) -> Outcome:
+    """PUT semantics: the given ratings replace the stored ones.
+
+    Lowering any effective value of a crown jewel is never applied directly: it becomes a pending change
+    request that a second person must approve (``approval``).
+    """
     reg = await get_registry(session)
     asset = await load_asset(session, ctx, asset_id, reg=reg, include_deleted=False)
     if not can_on_state(ctx, reg, "isms:write", asset.type_key, AssetState.of(asset)):
@@ -200,6 +227,7 @@ async def set_protection(
     values: CIA = {d: data.get(d) for d in DIMENSIONS}
     override = bool(data.get("override"))
     justification = (data.get("justification") or "").strip() or None
+    comment = (data.get("comment") or "").strip() or None
     errors: list[dict[str, Any]] = []
     if primary and override:
         errors.append({"field": "override", "message": "primary assets are rated directly, without override"})
@@ -217,25 +245,54 @@ async def set_protection(
 
     row = await session.get(Protection, asset.id)
     up = await upstream(session, reg, asset.id)
-    before_manual = manual_values(row, primary)
-    before_eff = effective(before_manual, up.inherited)
-    new_manual = values if has_values(values) else None
-    after_eff = effective(new_manual, up.inherited)
-    lowered = [
-        d
-        for d in DIMENSIONS
-        if before_eff[d] is not None and (after_eff[d] is None or after_eff[d] < before_eff[d])  # type: ignore[operator]
-    ]
-    if lowered and any(before_eff[d] == CROWN_JEWEL for d in DIMENSIONS) and not ctx.has(APPROVE):
-        raise Forbidden(
-            f"lowering the protection of a crown jewel needs {APPROVE} ({', '.join(lowered)})",
-            missing=[APPROVE],
+    before_eff = effective(manual_values(row, primary), up.inherited)
+    after_eff = effective(values if has_values(values) else None, up.inherited)
+    if is_crown_jewel(before_eff) and approval.lowered(before_eff, after_eff):
+        req = await approval.create(
+            session,
+            ctx,
+            asset,
+            values=values,
+            override=override and not primary,
+            justification=justification,
+            comment=comment,
+            before=before_eff,
+            after=after_eff,
+            base_state={"asset_version": asset.version, "protection": _row_state(row)},
         )
-    before = {
-        **cia_of(row),
-        "override": bool(row and row.override),
-        "justification": row.justification if row else None,
-    }
+        return Outcome(change_request=approval.serialize(req, asset))
+    await _apply(
+        session,
+        ctx,
+        asset,
+        row,
+        primary=primary,
+        values=values,
+        override=override,
+        justification=justification,
+        reason=justification or comment,
+        before_eff=before_eff,
+        after_eff=after_eff,
+    )
+    return Outcome(protection=await protection_out(session, ctx, asset))
+
+
+async def _apply(
+    session: AsyncSession,
+    ctx: AuthContext,
+    asset: Asset,
+    row: Protection | None,
+    *,
+    primary: bool,
+    values: CIA,
+    override: bool,
+    justification: str | None,
+    reason: str | None,
+    before_eff: CIA,
+    after_eff: CIA,
+) -> None:
+    """Write the protection row, history and domain event (direct PUT or approved change request)."""
+    before = _row_state(row) or {**empty(), "override": False, "justification": None}
     if row is None:
         row = Protection(asset_id=asset.id)
         session.add(row)
@@ -243,35 +300,115 @@ async def set_protection(
         setattr(row, d, values[d])
     row.override = override and not primary
     row.justification = justification
-    after = {**cia_of(row), "override": row.override, "justification": row.justification}
+    after = _row_state(row) or {}
     diff = history.diff_dicts(before, after)
-    if diff:
-        row.updated_at = utcnow()
-        row.updated_by = ctx.principal_id
+    if not diff:
         await session.flush()
-        await history.record(
-            session,
-            ctx,
-            entity_type="isms_protection",
-            entity_id=asset.id,
-            asset_id=asset.id,
-            action="updated",
-            diff=diff,
-            reason=justification,
-            severity="high" if lowered and any(before_eff[d] == CROWN_JEWEL for d in DIMENSIONS) else "info",
+        return
+    row.updated_at = utcnow()
+    row.updated_by = ctx.principal_id
+    await session.flush()
+    crown_lowered = is_crown_jewel(before_eff) and bool(approval.lowered(before_eff, after_eff))
+    await history.record(
+        session,
+        ctx,
+        entity_type="isms_protection",
+        entity_id=asset.id,
+        asset_id=asset.id,
+        action="updated",
+        diff=diff,
+        reason=reason,
+        severity="high" if crown_lowered else "info",
+    )
+    events.stage(
+        session,
+        events.DomainEvent(
+            "isms.protection.updated",
+            {"asset_id": asset.id, "effective": after_eff, "changes": sorted(diff)},
+            ctx.principal_id,
+            ctx.source,
+        ),
+    )
+
+
+async def approve_request(
+    session: AsyncSession, ctx: AuthContext, request_id: str, comment: str | None
+) -> dict[str, Any]:
+    """Second person approves: re-check that nothing changed since the request, then apply it."""
+    reg = await get_registry(session)
+    req, asset = await approval.load_request(session, ctx, request_id, reg)
+    approval.check_decider(ctx, reg, req, asset)
+    approval.check_pending(req)
+    stale = Conflict(
+        "the asset or its protection changed since this change request was made; "
+        "reject or withdraw it and request the change again"
+    )
+    if asset.deleted_at is not None or asset.version != (req.base_state or {}).get("asset_version"):
+        raise stale
+    primary = is_primary(reg, asset.type_key)
+    row = await session.get(Protection, asset.id)
+    up = await upstream(session, reg, asset.id)
+    before_eff = effective(manual_values(row, primary), up.inherited)
+    expected_before = {d: (req.before or {}).get(d) for d in DIMENSIONS}
+    if _row_state(row) != (req.base_state or {}).get("protection") or before_eff != expected_before:
+        raise stale
+    values: CIA = {d: getattr(req, d) for d in DIMENSIONS}
+    after_eff = effective(values if has_values(values) else None, up.inherited)
+    text = approval.clean_comment(comment)
+    old = approval.decide(req, ctx, "approved", text)
+    await _apply(
+        session,
+        ctx,
+        asset,
+        row,
+        primary=primary,
+        values=values,
+        override=req.override,
+        justification=req.justification,
+        reason=req.justification or req.comment,
+        before_eff=before_eff,
+        after_eff=after_eff,
+    )
+    await approval.finish_decision(session, ctx, req, action="approved", old_status=old)
+    return approval.serialize(req, asset)
+
+
+async def unclassified_primary(
+    session: AsyncSession, ctx: AuthContext, *, limit: int, cursor: str | None
+) -> dict[str, Any]:
+    """Live primary assets without any rating (the ones counted in ``overview.unclassified_primary``)."""
+    reg = await get_registry(session)
+    rated = exists(
+        select(Protection.asset_id).where(
+            Protection.asset_id == Asset.id,
+            or_(*(getattr(Protection, d).is_not(None) for d in DIMENSIONS)),
         )
-        events.stage(
-            session,
-            events.DomainEvent(
-                "isms.protection.updated",
-                {"asset_id": asset.id, "effective": after_eff, "changes": sorted(diff)},
-                ctx.principal_id,
-                ctx.source,
-            ),
-        )
-    else:
-        await session.flush()
-    return await protection_out(session, ctx, asset)
+    )
+    conds: list[Any] = [
+        Asset.deleted_at.is_(None),
+        Asset.type_key.in_(sorted(reg.expand_types(PRIMARY_ROOTS))),
+        ~rated,
+    ]
+    pred = read_filter(ctx, reg)
+    if pred is not None:
+        conds.append(pred)
+    total = await session.scalar(select(func.count()).select_from(Asset).where(*conds)) or 0
+    sort_key = func.lower(Asset.name)
+    stmt = select(Asset.id, Asset.name, Asset.type_key, sort_key).where(*conds)
+    if cursor:
+        last_name, last_id = decode_cursor(cursor)
+        if not isinstance(last_name, str):
+            raise ValidationFailed(
+                "invalid cursor", errors=[{"field": "cursor", "message": "invalid cursor"}]
+            )
+        stmt = stmt.where(or_(sort_key > last_name, and_(sort_key == last_name, Asset.id > last_id)))
+    rows = (await session.execute(stmt.order_by(sort_key, Asset.id).limit(limit + 1))).all()
+    items = [{"id": aid, "name": name, "type_key": tk} for aid, name, tk, _ in rows[:limit]]
+    next_cursor = None
+    if len(rows) > limit:
+        last_id, _, _, last_key = rows[limit - 1]
+        next_cursor = encode_cursor(last_key, last_id)
+    return {"items": items, "next_cursor": next_cursor, "total": total}
 
 
 # ---------------------------------------------------------------------------

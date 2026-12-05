@@ -44,21 +44,18 @@ On an asset, set the org unit with `org_unit_id`; in filters and imports you can
 
 ## Tags
 
-A tag has a **Name**, a **Colour** and an optional **Scope**. The list also shows **Used by**, the number of
-non-deleted assets carrying the tag.
+A tag has a **Name**, a **Colour** and an optional **Asset type** (the tag's scope). The list also shows **Used
+by**, the number of non-deleted assets carrying the tag.
 
-| Field | Rules |
-|---|---|
-| Name | 1 to 100 characters, unique (case-insensitive); whitespace is collapsed. |
-| Colour | Hex colour `#rrggbb` (API default `#64748b`). |
-| Scope | Optional **asset type key**. When set, the tag can only be put on assets of that type or its subtypes. |
+| Field | API field | Rules |
+|---|---|---|
+| Name | `name` | 1 to 100 characters, unique (case-insensitive); whitespace is collapsed. |
+| Colour | `colour` | Hex colour `#rrggbb` (API default `#64748b`). |
+| Asset type | `scope` | Optional. "Restricts the tag to assets of this type and its subtypes. Leave empty to allow it on every asset." The form offers the asset types as a searchable list; the list column shows **All asset types** for tags without one. Through the API, `scope` is an existing asset type key; anything else is refused with `422 unknown type`. |
 
-!!! warning "Tag scope is a type key"
-    The help text of the form suggests a free grouping such as "compliance" or "project", but the server only
-    accepts an existing asset type key (for example `server` or `application`) and refuses anything else with
-    `422 unknown type`. A tag with scope `server` can be put on physical servers, hypervisor hosts and virtual
-    machines; putting it on a laptop is refused with "tag 'pci' is limited to type 'server'". Leave the field empty
-    for tags that apply to every type.
+A tag with the asset type **Server** (`server`) can be put on physical servers, hypervisor hosts and virtual
+machines; putting it on a laptop is refused with "tag 'pci' is limited to type 'server'". If a tag's type belongs to
+a module that was disabled later, the form still shows and keeps the stored key.
 
 Tags are also created implicitly: when an asset is saved with a tag name that does not exist yet, the tag is created
 with the default colour and no scope. This only needs `assets:write`, not `org:write`. Use the Organisation page to

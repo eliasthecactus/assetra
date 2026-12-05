@@ -55,7 +55,9 @@ out. Select a type to see:
 3. Under **Lifecycle states**, add states in order or leave the list empty to inherit ("No own states: the type
    inherits the states of its parent or the default lifecycle."). **Use default lifecycle** fills in the default
    list as a starting point. State keys use lowercase letters, digits and underscores, start with a letter and have
-   at most 40 characters.
+   at most 40 characters (`^[a-z][a-z0-9_]{0,39}$`). The editor refuses longer keys as you type ("A state key can
+   have at most 40 characters."), and the server answers `422` with `errors[].field = 'statuses'` for an invalid,
+   empty or duplicate list.
 4. Under **Fields**, **Add field** for each attribute (see below). Reorder with the arrow buttons; the order is the
    order in forms and on the detail page.
 5. Check the **Form preview**: "This is how the asset form will look. Values entered here are not saved."
@@ -88,19 +90,15 @@ The field dialog contains:
 | **Required** | The asset cannot be saved without a value. |
 | **Unique within the type** | No two live assets of the type that defines the field (including its subtypes) may share a value. Not for Yes/No, multi-line text, multiple choice, money and list fields. |
 | **List of values** | The field holds a list of values of the chosen type (for example several CIDR prefixes). Not for Yes/No, multi-line text and multiple choice. |
-| **Exclude from AI** | Stored for future AI features; no effect in 1.0. |
+| **Exclude from AI** | Stored for future AI features; no effect in 1.0. The dialog says so next to the option. |
 | **Sensitivity** | Public, Internal (default) or Confidential. Confidential values are redacted for users without `assets.confidential:read`, excluded from search, and cannot be filtered on by them. Public and Internal behave the same in 1.0. |
-| **Source of truth** | "Connector whose value wins, e.g. connector:intune." Stored for future connectors; no effect in 1.0. |
+| **Source of truth** | "Connector whose value wins, e.g. connector:intune." Stored for future connectors; no effect in 1.0, as the help text says. |
 | **Allowed values** | Choice and multiple choice only; one value per line, no duplicates. |
 | **Validation pattern (regex)** | Text-like types: the whole value must match, e.g. `[A-Z]{2}-\d{4}`. |
 | **Referenced type** | Asset reference only: allowed target type, subtypes included; **Any type** allows all. |
-| **Minimum**, **Maximum** | Whole and decimal numbers only. |
-| **Notify days before the date** | Date and date-and-time only, 0 to 3'650. Stored for future notifications; no effect in 1.0. |
+| **Minimum**, **Maximum** | Whole and decimal numbers only; the dialog does not offer them for other types, money included. |
+| **Notify days before the date** | Date and date-and-time only, 0 to 3'650. Stored for future notifications; no effect in 1.0, as the help text says. |
 | **Default value** | Pre-filled on new assets; must itself be a valid value. |
-
-!!! note
-    The dialog also shows **Minimum** and **Maximum** for **Amount with currency** fields, but the server rejects them
-    ("'min'/'max' are only allowed for int and decimal"). Leave them empty for money fields.
 
 ### Field name rules
 

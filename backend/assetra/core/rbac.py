@@ -1,6 +1,7 @@
 """Permissions, built-in roles, scopes and the per-request ``AuthContext``.
 
-Permission strings follow ``<module>.<resource>:<action>`` (core resources omit the module part).
+Permission strings follow ``<module>.<resource>:<action>`` (core resources omit the module part). Roles may
+also grant ``*`` (everything) and ``<module>.*`` (every permission of that module).
 Scopes limit a role assignment to part of the inventory; they are turned into SQL predicates in the
 repository layer so API, UI and every future client see the same filtered result.
 """
@@ -130,11 +131,33 @@ BUILTIN_ROLES: tuple[BuiltinRole, ...] = (
 )
 
 
+def permission_module(perm: str) -> str:
+    """``isms`` for ``isms:read``, ``admin`` for ``admin.users:manage``."""
+    return perm.split(":", 1)[0].split(".", 1)[0]
+
+
 def permission_matches(granted: str, wanted: str) -> bool:
+    """``*`` grants everything; ``<module>.*`` grants every permission of that module.
+
+    ``isms.*`` matches ``isms:read`` as well as ``isms.<resource>:<action>`` (and ``isms.*`` itself), but
+    not ``ismsx:read``.
+    """
     if granted == ADMIN_WILDCARD or granted == wanted:
         return True
-    # "isms.*" grants every isms permission
-    return granted.endswith(".*") and wanted.startswith(granted[:-1])
+    if granted.endswith(".*"):
+        module = granted[:-2]
+        return bool(module) and wanted.startswith((f"{module}:", f"{module}."))
+    return False
+
+
+def is_known_permission(perm: str, catalog: Iterable[str]) -> bool:
+    """A catalog key, ``*`` or ``<module>.*`` where ``<module>`` prefixes at least one catalog key."""
+    if perm == ADMIN_WILDCARD or perm in catalog:
+        return True
+    if not perm.endswith(".*"):
+        return False
+    module = perm[:-2]
+    return bool(module) and any(permission_module(k) == module for k in catalog)
 
 
 # ---------------------------------------------------------------------------

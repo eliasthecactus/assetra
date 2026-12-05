@@ -2,6 +2,11 @@
 
 One parser for API, UI, saved views, MCP and AI. Attribute access uses JSON extraction that works on
 SQLite (``json_extract``) and PostgreSQL (``->>``); list membership uses ``json_each`` / ``@>``.
+
+Empty values: SQL comparisons with NULL are unknown, which would silently drop assets from ``!=`` and
+``NOT``. Every negation therefore goes through ``_negate`` (unknown counts as "does not match", so the
+negation includes assets whose field is empty), while positive comparisons (``=``, ``~``, ordering) never
+match an empty field.
 """
 
 from __future__ import annotations
@@ -12,6 +17,7 @@ from datetime import UTC, date, datetime, timedelta
 from typing import Any, Literal
 
 from sqlalchemy import (
+    Boolean,
     ColumnElement,
     String,
     and_,
@@ -350,13 +356,19 @@ def _attr_json_text(ctx: CompileContext, name: str) -> ColumnElement[Any]:
 
 def _list_contains(ctx: CompileContext, name: str, value: Any) -> ColumnElement[bool]:
     if ctx.dialect == "postgresql":
-        return Asset.attributes[name].op("@>")(cast(literal(json.dumps([value])), JSONB))
+        return Asset.attributes[name].op("@>", is_comparison=True)(cast(literal(json.dumps([value])), JSONB))
     each = func.json_each(Asset.attributes, _json_path(name)).table_valued("value")
     return exists(select(literal(1)).select_from(each).where(each.c.value == value))
 
 
 def _criticality_rank(col: Any) -> ColumnElement[int]:
     return case({c: i + 1 for i, c in enumerate(CRITICALITY)}, value=col, else_=0)
+
+
+def _negate(pred: ColumnElement[bool]) -> ColumnElement[bool]:
+    """Two-valued NOT: a predicate that is unknown (NULL) for an asset counts as false, so its negation
+    matches that asset."""
+    return not_(func.coalesce(pred, false(), type_=Boolean))
 
 
 def _parse_time(value: str, pos: int) -> tuple[datetime, datetime]:
@@ -413,6 +425,8 @@ def _cmp_core(ctx: CompileContext, node: Cmp) -> ColumnElement[bool]:
     f, op, v = node.field, node.op, node.value
     eq = op in (":", "=")
     if f == "type":
+        if v not in ctx.registry.types:
+            raise FilterError(f"unknown type {v!r}", node.pos)
         keys = sorted(ctx.registry.expand_types([v]))
         if eq:
             return Asset.type_key.in_(keys)
@@ -433,13 +447,17 @@ def _cmp_core(ctx: CompileContext, node: Cmp) -> ColumnElement[bool]:
             raise _unsupported(node)
         if eq or op == "!=":
             expr = Asset.criticality == v
-            return expr if eq else or_(Asset.criticality.is_(None), not_(expr))
-        return _compare(_criticality_rank(Asset.criticality), op, CRITICALITY.index(v) + 1)
+            return expr if eq else _negate(expr)
+        # ordering never matches an unset (or unknown) criticality
+        return and_(
+            Asset.criticality.in_(CRITICALITY),
+            _compare(_criticality_rank(Asset.criticality), op, CRITICALITY.index(v) + 1),
+        )
     if f == "tag":
         if eq:
             return _tag_exists(v)
         if op == "!=":
-            return not_(_tag_exists(v))
+            return _negate(_tag_exists(v))
         raise _unsupported(node)
     if f == "owner":
         if not (eq or op == "!="):
@@ -450,14 +468,14 @@ def _cmp_core(ctx: CompileContext, node: Cmp) -> ColumnElement[bool]:
             pred = Asset.owner_id.in_(
                 select(Principal.id).where(or_(Principal.id == v, func.lower(Principal.email) == v.lower()))
             )
-        return pred if eq else or_(Asset.owner_id.is_(None), not_(pred))
+        return pred if eq else _negate(pred)
     if f == "org_unit":
         if not (eq or op == "!="):
             raise _unsupported(node)
         pred = Asset.org_unit_id.in_(
             select(OrgUnit.id).where(or_(OrgUnit.id == v, func.lower(OrgUnit.name) == v.lower()))
         )
-        return pred if eq else or_(Asset.org_unit_id.is_(None), not_(pred))
+        return pred if eq else _negate(pred)
     if f == "location":
         if not (eq or op == "!="):
             raise _unsupported(node)
@@ -465,7 +483,7 @@ def _cmp_core(ctx: CompileContext, node: Cmp) -> ColumnElement[bool]:
         pred = Asset.location_id.in_(
             select(loc.id).where(or_(loc.id == v, func.lower(loc.name) == v.lower()))
         )
-        return pred if eq else or_(Asset.location_id.is_(None), not_(pred))
+        return pred if eq else _negate(pred)
     if f in ("created_at", "updated_at"):
         tcol = Asset.created_at if f == "created_at" else Asset.updated_at
         start, end = _parse_time(v, node.pos)
@@ -511,14 +529,14 @@ def _cmp_attr(ctx: CompileContext, node: Cmp) -> ColumnElement[bool]:
             raise _unsupported(node)
         col = _attr_number(ctx, name)
         if op == "!=":
-            return or_(col.is_(None), col != num)
+            return _negate(col == num)
         return _compare(col, op, num)
     if kind == "bool":
         low = v.lower()
         if low not in ("true", "false") or not (eq or op == "!="):
             raise FilterError(f"{name} expects true or false with ':' or '!='", node.pos)
         matches = _attr_bool_is(ctx, name, low == "true")
-        return matches if eq else not_(matches)
+        return matches if eq else _negate(matches)
     if kind == "list":
         if op == "~":
             return _contains(_attr_json_text(ctx, name), v)
@@ -531,7 +549,7 @@ def _cmp_attr(ctx: CompileContext, node: Cmp) -> ColumnElement[bool]:
         if eq:
             return _list_contains(ctx, name, typed)
         if op == "!=":
-            return not_(_list_contains(ctx, name, typed))
+            return _negate(_list_contains(ctx, name, typed))
         raise _unsupported(node)
     if kind == "json":
         if op == "~":
@@ -543,7 +561,7 @@ def _cmp_attr(ctx: CompileContext, node: Cmp) -> ColumnElement[bool]:
     if eq:
         return func.lower(col) == v.lower()
     if op == "!=":
-        return or_(col.is_(None), func.lower(col) != v.lower())
+        return _negate(func.lower(col) == v.lower())
     return _compare(col, op, v)
 
 
@@ -565,7 +583,7 @@ def _has(ctx: CompileContext, node: Has) -> ColumnElement[bool]:
         pred = _tag_exists(None)
     else:  # type, status, name, created_at, updated_at are always set
         pred = true()
-    return pred if node.present else not_(pred)
+    return pred if node.present else _negate(pred)
 
 
 def compile_node(node: Node, ctx: CompileContext) -> ColumnElement[bool]:
@@ -575,7 +593,7 @@ def compile_node(node: Node, ctx: CompileContext) -> ColumnElement[bool]:
         case Or(items):
             return or_(*(compile_node(i, ctx) for i in items))
         case Not(item):
-            return not_(compile_node(item, ctx))
+            return _negate(compile_node(item, ctx))
         case Has():
             return _has(ctx, node)
         case Text(value):

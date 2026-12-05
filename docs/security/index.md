@@ -111,7 +111,8 @@ edited; custom roles combine permissions freely. See [Roles and permissions](../
 the [Permissions reference](../reference/permissions.md).
 
 Nobody can hand out rights they do not hold: creating or widening a role, assigning a role, mapping an IdP group to a
-role and creating service tokens all require the caller to hold every granted permission.
+role and creating service tokens all require the caller to hold every granted permission. The check compares
+permission strings, not the scopes of the caller's own assignments.
 
 ### Scopes
 
@@ -127,6 +128,14 @@ Fields marked `confidential` in a type are returned only to callers with `assets
 key with a `null` value and the field name in `redacted_fields`, so they know the field exists. They cannot write
 or filter on confidential fields, free-text search excludes confidential values, and history diffs show those
 fields as redacted.
+
+### Separation of duties for crown jewels
+
+With the ISMS module, a change that lowers the protection requirements of a crown jewel (an asset rated "Very high"
+in any objective) is never applied by one person, whatever permissions they hold. It becomes a change request that
+a second person with `isms:approve` must approve; the requester cannot approve or reject their own request, and an
+approval is refused if the asset or its protection changed in the meantime. Every step is recorded in the audit log.
+See [Crown jewels and approval](../user-guide/isms.md#crown-jewels-and-approval).
 
 ## Data protection
 
@@ -148,7 +157,8 @@ by Assetra; use database or disk encryption for that. See [Configuration](../ope
 
 ### Tamper-evident history
 
-Every change to assets, relations, types, roles, settings and every authentication event is appended to
+Every change to assets, relations, types, roles, settings, every authentication event and every asset export (web
+interface, API and command line) is appended to
 `change_event` in the same transaction as the change. Each row stores `prev_hash` and
 `hash = sha256(prev_hash || canonical JSON of the row)`. Writers are serialised so the chain stays linear (an
 in-process lock on SQLite, an advisory lock on PostgreSQL). `assetra audit verify` and

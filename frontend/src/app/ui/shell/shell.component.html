@@ -53,7 +53,12 @@
     <ul>
       @for (item of main(); track item.route) {
         <li>
-          <a [routerLink]="item.route" routerLinkActive="active" ariaCurrentWhenActive="page">
+          <a
+              [routerLink]="item.route"
+              routerLinkActive="active"
+              [routerLinkActiveOptions]="{ exact: !!item.exact }"
+              ariaCurrentWhenActive="page"
+            >
             <i [class]="item.icon" aria-hidden="true"></i>{{ item.label }}
           </a>
         </li>
@@ -64,7 +69,12 @@
       <ul>
         @for (item of moduleItems(); track item.route) {
           <li>
-            <a [routerLink]="item.route" routerLinkActive="active" ariaCurrentWhenActive="page">
+            <a
+              [routerLink]="item.route"
+              routerLinkActive="active"
+              [routerLinkActiveOptions]="{ exact: !!item.exact }"
+              ariaCurrentWhenActive="page"
+            >
               <i [class]="item.icon" aria-hidden="true"></i>{{ item.label }}
             </a>
           </li>
@@ -76,7 +86,12 @@
       <ul>
         @for (item of admin(); track item.route) {
           <li>
-            <a [routerLink]="item.route" routerLinkActive="active" ariaCurrentWhenActive="page">
+            <a
+              [routerLink]="item.route"
+              routerLinkActive="active"
+              [routerLinkActiveOptions]="{ exact: !!item.exact }"
+              ariaCurrentWhenActive="page"
+            >
               <i [class]="item.icon" aria-hidden="true"></i>{{ item.label }}
             </a>
           </li>

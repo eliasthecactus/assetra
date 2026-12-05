@@ -5,7 +5,8 @@ from __future__ import annotations
 from collections.abc import AsyncIterator, Callable, Coroutine
 from typing import Annotated, Any
 
-from fastapi import Depends, Request
+from fastapi import Depends, Request, Security
+from fastapi.security import APIKeyCookie, HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from assetra.config import Settings
@@ -61,7 +62,28 @@ async def get_auth(request: Request) -> AuthContext:
     return ctx
 
 
-async def get_user(ctx: Annotated[AuthContext, Depends(get_auth)]) -> AuthContext:
+# Documentation only: credentials are resolved by ``get_auth``. Declaring them as security dependencies of
+# ``get_user`` puts both schemes into the OpenAPI document (Authorize button in /api/v1/docs) and marks
+# every operation that needs a logged-in caller with them as alternatives; public operations carry none.
+bearer_scheme = HTTPBearer(
+    scheme_name="bearerAuth",
+    bearerFormat="ast_...",
+    description="Personal or service-account API token (`Authorization: Bearer ast_...`)",
+    auto_error=False,
+)
+cookie_scheme = APIKeyCookie(
+    name="assetra_session",
+    scheme_name="cookieAuth",
+    description="Browser session cookie; unsafe methods also need the `X-XSRF-TOKEN` header",
+    auto_error=False,
+)
+
+
+async def get_user(
+    ctx: Annotated[AuthContext, Depends(get_auth)],
+    _bearer: Annotated[HTTPAuthorizationCredentials | None, Security(bearer_scheme)],
+    _cookie: Annotated[str | None, Security(cookie_scheme)],
+) -> AuthContext:
     if not ctx.is_authenticated:
         raise Unauthorized("authentication required")
     return ctx

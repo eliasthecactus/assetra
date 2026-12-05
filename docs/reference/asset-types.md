@@ -439,7 +439,7 @@ Module state: **enabled by default**.
 
 ### Primary asset (`primary_asset`)
 
-Business processes and information that the organisation must protect. Root type. Abstract: assets are created as one of its subtypes. Lifecycle states (own): `planned`, `active`, `under_review`, `retired`.
+Business processes and information that the organisation must protect. Root type. Abstract: assets are created as one of its subtypes. The ISMS module treats every type below it as primary, including custom types you create directly under it. Lifecycle states (own): `planned`, `active`, `under_review`, `retired`.
 
 | Field | Label | Type | Options |
 | --- | --- | --- | --- |

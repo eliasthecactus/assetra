@@ -93,12 +93,26 @@ describe('autoMatch', () => {
   });
 
   it('skips unknown and ignored columns', () => {
-    expect(autoMatch(['id', 'type_key', 'colour', 'version'], laptop)).toEqual({
-      id: '',
+    expect(autoMatch(['type_key', 'colour', 'version', 'created_at'], laptop)).toEqual({
       type_key: '',
       colour: '',
       version: '',
+      created_at: '',
     });
+  });
+
+  it('maps a column named id to the id target (as in an export file)', () => {
+    expect(autoMatch(['id', 'type_key', 'name', 'attr.serial_number'], laptop)).toEqual({
+      id: 'id',
+      type_key: '',
+      name: 'name',
+      'attr.serial_number': 'attr.serial_number',
+    });
+    expect(autoMatch(['ID'], null)).toEqual({ ID: 'id' });
+  });
+
+  it('does not guess the id from similar columns', () => {
+    expect(autoMatch(['uuid', 'asset_id', 'attr.id'], laptop)).toEqual({ uuid: '', asset_id: '', 'attr.id': '' });
   });
 
   it('prefers an attribute named like a synonym over the synonym', () => {
@@ -114,7 +128,16 @@ describe('autoMatch', () => {
 describe('targetOptions / matchOnOptions', () => {
   it('lists core targets then attributes', () => {
     const values = targetOptions(laptop).map((o) => o.value);
-    expect(values.slice(0, 7)).toEqual(['name', 'status', 'owner', 'org_unit', 'location', 'criticality', 'tags']);
+    expect(values.slice(0, 8)).toEqual([
+      'id',
+      'name',
+      'status',
+      'owner',
+      'org_unit',
+      'location',
+      'criticality',
+      'tags',
+    ]);
     expect(values).toContain('attr.purchase_date');
   });
 

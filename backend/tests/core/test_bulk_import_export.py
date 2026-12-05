@@ -195,6 +195,60 @@ async def test_import_upsert_json_with_match_on(api: httpx.AsyncClient) -> None:
     assert r.status_code == 422
 
 
+async def test_import_id_mapping_matches_only(api: httpx.AsyncClient) -> None:
+    a = await create(api, type_key="appliance", name="fw-1", attributes={"serial": "S1"})
+    other = await create(api, name="ws", attributes={"hostname": "ws", "os": "Linux"})
+    content = csv_file(
+        [
+            ["Asset ID", "Label"],
+            [a["id"], "fw-1 renamed"],
+            ["", "fw-new"],
+        ]
+    )
+    mapping = {"Asset ID": "id", "Label": "name"}
+    r = await do_import(api, content, type_key="appliance", mapping=mapping, mode="upsert", match_on="id")
+    assert r.status_code == 200, r.text
+    result = r.json()
+    assert (result["updated"], result["created"], result["failed"]) == (1, 1, 0), result
+    assert result["preview"][0] == {
+        "row": 1,
+        "action": "update",
+        "id": a["id"],
+        "name": "fw-1 renamed",
+        "changes": {"name": {"old": "fw-1", "new": "fw-1 renamed"}},
+    }
+    # unknown ids, ids of other types and malformed ids are row errors in upsert mode, never written
+    bad = csv_file(
+        [
+            ["Asset ID", "Label"],
+            ["0190f0b4-0000-7000-8000-000000000000", "ghost"],
+            [other["id"], "wrong type"],
+            ["not-an-id", "garbage"],
+        ]
+    )
+    for match_on in ("id", "name"):
+        r = await do_import(api, bad, type_key="appliance", mapping=mapping, mode="upsert", match_on=match_on)
+        result = r.json()
+        assert result["failed"] == 3 and result["created"] == 0, result
+        assert {(e["row"], e["field"]) for e in result["errors"]} == {(1, "id"), (2, "id"), (3, "id")}
+    r = await do_import(
+        api, bad, type_key="appliance", mapping=mapping, mode="upsert", match_on="id", dry_run=False
+    )
+    assert r.status_code == 422
+    # with another match_on the id must point at the asset that key finds
+    mixed = csv_file([["Asset ID", "Label"], [a["id"], "fw-new"], [a["id"], "fw-1"]])  # earlier runs were dry
+    r = await do_import(api, mixed, type_key="appliance", mapping=mapping, mode="upsert", match_on="name")
+    assert r.status_code == 200, r.text
+    result = r.json()
+    assert [p["action"] for p in result["preview"]] == ["error", "unchanged"], result
+    assert result["errors"][0]["field"] == "id"
+    # create mode ignores the id column
+    r = await do_import(api, bad, type_key="appliance", mapping=mapping, mode="create", dry_run=False)
+    assert r.status_code == 200 and r.json()["created"] == 3
+    ids = {i["id"] for i in (await api.get(f"{API}/assets", params={"type": "appliance"})).json()["items"]}
+    assert "0190f0b4-0000-7000-8000-000000000000" not in ids and other["id"] not in ids
+
+
 async def test_import_size_limit(api: httpx.AsyncClient, runtime: Runtime) -> None:
     runtime.settings.max_import_bytes = 100
     r = await do_import(api, b"name,hostname\n" + b"a,b\n" * 200)
@@ -257,6 +311,37 @@ async def test_export_json_and_redaction(api: httpx.AsyncClient, app: FastAPI, r
     assert (await api.get(f"{API}/export", params={"filter": "type:("})).status_code == 422
     use(app, user_ctx(uid, {"assets:read"}))
     assert (await api.get(f"{API}/export")).status_code == 403
+
+
+async def test_every_export_is_audited(api: httpx.AsyncClient, app: FastAPI, runtime: Runtime) -> None:
+    for i in range(3):
+        await create(api, type_key="appliance", name=f"box-{i}")
+    await create(api, name="ws", attributes={"hostname": "ws", "os": "Linux"})
+    uid = await make_principal(runtime, "Exporter")
+    exporter = user_ctx(uid, {"assets:read", "assets:export"})
+    exporter.source = "api"
+    use(app, exporter)
+    assert (await api.get(f"{API}/export", params={"format": "json", "type": "appliance"})).status_code == 200
+    assert (
+        await api.get(f"{API}/export", params={"filter": "type:machine", "q": "box-1"})
+    ).status_code == 200
+    assert (await api.get(f"{API}/export", params={"filter": "type:("})).status_code == 422  # not logged
+    use(app, AuthContext.system(source="api"))
+    r = await api.get(f"{API}/admin/audit", params={"entity_type": "export"})
+    assert r.status_code == 200, r.text
+    events = r.json()["items"]  # newest first
+    assert [(e["actor_id"], e["action"], e["source"]) for e in events] == [
+        (uid, "exported", "api"),
+        (uid, "exported", "api"),
+    ]
+    assert events[0]["diff"] == {
+        "format": "csv",
+        "type": None,
+        "filter": "type:machine",
+        "q": "box-1",
+        "rows": 1,
+    }
+    assert events[1]["diff"] == {"format": "json", "type": "appliance", "filter": None, "q": None, "rows": 3}
 
 
 async def test_export_function_streams(

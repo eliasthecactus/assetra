@@ -4,7 +4,7 @@ import { ButtonModule } from 'primeng/button';
 import { MessageModule } from 'primeng/message';
 import { TableModule } from 'primeng/table';
 import { IsmsApi } from '../../api/isms.api';
-import { CIA, IsmsOverview, IsmsScaleLevel } from '../../api/models';
+import { CIA, IsmsOverview, IsmsScaleLevel, UnclassifiedAsset } from '../../api/models';
 import { Catalog } from '../../core/catalog.service';
 import { I18n, TranslatePipe } from '../../core/i18n/i18n.service';
 import { CIA_KEYS } from './protection-panel.component';
@@ -13,6 +13,8 @@ import { CIA_KEYS } from './protection-panel.component';
 export function percent(part: number, total: number): number {
   return total > 0 ? Math.round((part / total) * 1000) / 10 : 0;
 }
+
+const UNCLASSIFIED_PAGE = 25;
 
 /** ISMS basics: ownership and classification coverage, unclassified primary assets, crown jewels. */
 @Component({
@@ -26,6 +28,10 @@ export function percent(part: number, total: number): number {
           <h1>{{ 'isms.overviewTitle' | t }}</h1>
         </div>
         <div class="actions">
+          <a routerLink="/isms/approvals" class="approvals-link" data-testid="isms-approvals-link">
+            <i class="pi pi-check-square" aria-hidden="true"></i>
+            {{ (pendingCount() ? 'isms.approvalsPending' : 'isms.approvalsTitle') | t: { n: pendingCount() } }}
+          </a>
           <p-button [label]="'common.refresh' | t" icon="pi pi-refresh" severity="secondary" [text]="true" (onClick)="load()" />
         </div>
       </header>
@@ -60,10 +66,52 @@ export function percent(part: number, total: number): number {
             <span class="muted small">{{ 'isms.unclassifiedPrimary' | t }}</span>
             <strong class="num">{{ d.unclassified_primary }}</strong>
             @if (d.unclassified_primary > 0) {
-              <a [routerLink]="['/assets']" [queryParams]="{ filter: unclassifiedFilter }" class="small">{{ 'isms.showPrimary' | t }}</a>
+              <button type="button" class="link small" (click)="showUnclassified()" data-testid="show-unclassified">
+                {{ 'isms.showPrimary' | t }}
+              </button>
             }
           </div>
         </div>
+
+        @if (d.unclassified_primary > 0) {
+          <section class="panel" aria-labelledby="isms-unclassified-title" data-testid="unclassified-list">
+            <h2 class="panel-title" id="isms-unclassified-title" tabindex="-1">{{ 'isms.unclassifiedTitle' | t }}</h2>
+            <p class="muted small">{{ 'isms.unclassifiedHint' | t }}</p>
+            <p-table [value]="unclassified()" styleClass="dense" [tableStyle]="{ 'min-width': '30rem' }" dataKey="id">
+              <ng-template #header>
+                <tr>
+                  <th scope="col">{{ 'common.name' | t }}</th>
+                  <th scope="col">{{ 'common.type' | t }}</th>
+                </tr>
+              </ng-template>
+              <ng-template #body let-row>
+                <tr>
+                  <td>
+                    <a [routerLink]="['/assets', row.id]" [queryParams]="{ tab: 'protection' }" data-testid="unclassified-link">{{
+                      row.name
+                    }}</a>
+                  </td>
+                  <td>{{ catalog.typeName(row.type_key) }}</td>
+                </tr>
+              </ng-template>
+              <ng-template #emptymessage>
+                <tr>
+                  <td colspan="2" class="empty">{{ (unclassifiedError() ? 'errors.loadFailed' : 'common.loading') | t }}</td>
+                </tr>
+              </ng-template>
+            </p-table>
+            @if (unclassifiedCursor()) {
+              <p-button
+                [label]="'common.loadMore' | t"
+                severity="secondary"
+                [outlined]="true"
+                size="small"
+                [loading]="unclassifiedLoading()"
+                (onClick)="loadUnclassified(true)"
+              />
+            }
+          </section>
+        }
 
         <section class="panel">
           <h2 class="panel-title">{{ 'isms.crownJewels' | t }}</h2>
@@ -120,6 +168,21 @@ export function percent(part: number, total: number): number {
       width: 100%;
       accent-color: var(--p-primary-color);
     }
+    .approvals-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+    }
+    button.link {
+      align-self: flex-start;
+      padding: 0;
+      border: 0;
+      background: none;
+      color: var(--p-primary-color);
+      text-decoration: underline;
+      cursor: pointer;
+      font: inherit;
+    }
   `,
 })
 export class IsmsOverviewPage implements OnInit {
@@ -128,8 +191,12 @@ export class IsmsOverviewPage implements OnInit {
   private readonly i18n = inject(I18n);
 
   protected readonly keys = CIA_KEYS;
-  protected readonly unclassifiedFilter = '(type:business_process OR type:information_asset)';
   protected readonly data = signal<IsmsOverview | null>(null);
+  protected readonly unclassified = signal<UnclassifiedAsset[]>([]);
+  protected readonly unclassifiedCursor = signal<string | null>(null);
+  protected readonly unclassifiedLoading = signal(false);
+  protected readonly unclassifiedError = signal(false);
+  protected readonly pendingCount = signal(0);
   protected readonly levels = signal<IsmsScaleLevel[]>([]);
   protected readonly error = signal(false);
 
@@ -157,9 +224,39 @@ export class IsmsOverviewPage implements OnInit {
       const [overview, scale] = await Promise.all([this.isms.overview(), this.isms.scale()]);
       this.levels.set(scale.levels);
       this.data.set(overview);
+      if (overview.unclassified_primary > 0) void this.loadUnclassified(false);
+      else this.unclassified.set([]);
     } catch {
       this.error.set(true);
     }
+    this.isms
+      .changeRequests({ status: 'pending', limit: 1 }, { silent: true })
+      .then((p) => this.pendingCount.set(p.total))
+      .catch(() => this.pendingCount.set(0));
+  }
+
+  /** Exactly the primary assets counted as unclassified (server list, by name). */
+  protected async loadUnclassified(more: boolean): Promise<void> {
+    this.unclassifiedLoading.set(true);
+    this.unclassifiedError.set(false);
+    try {
+      const page = await this.isms.unclassifiedPrimary({
+        limit: UNCLASSIFIED_PAGE,
+        cursor: more ? this.unclassifiedCursor() : null,
+      });
+      this.unclassified.update((list) => (more ? [...list, ...page.items] : page.items));
+      this.unclassifiedCursor.set(page.next_cursor);
+    } catch {
+      this.unclassifiedError.set(true);
+    } finally {
+      this.unclassifiedLoading.set(false);
+    }
+  }
+
+  protected showUnclassified(): void {
+    const heading = globalThis.document?.getElementById('isms-unclassified-title');
+    heading?.scrollIntoView?.({ block: 'start' });
+    heading?.focus();
   }
 
   protected level(cia: CIA, key: keyof CIA): string {

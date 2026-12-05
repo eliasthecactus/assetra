@@ -20,7 +20,7 @@ and **Sign out**.
 | [History](history.md) | Who changed what and why | `history:read` or `history.own:read` |
 | [Import and export](import-export.md) | CSV and JSON in and out | `assets:import`, `assets:export` |
 | [Type designer](type-designer.md) | Custom types, custom fields, relation types | `types:read`, `types:write` to change |
-| [ISMS](isms.md) | Protection requirements, crown jewels | `isms:read`, `isms:write`, `isms:approve` |
+| [ISMS](isms.md) | Protection requirements, crown jewels, four-eyes approvals | `isms:read`, `isms:write`, `isms:approve` |
 | [Profile and API tokens](profile.md) | Theme, language, personal tokens | any user; `tokens:manage` for tokens |
 
 The built-in roles and their permissions are described in

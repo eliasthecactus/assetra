@@ -230,7 +230,7 @@ The specification's plan for several replicas with one job leader belongs to lat
 From the repository root:
 
 ```bash
-docker build -f deploy/Dockerfile --build-arg VERSION=1.0.0 -t registry.example.internal/assetra:1.0.0 .
+docker build -f deploy/Dockerfile --build-arg VERSION=1.0.1 -t registry.example.internal/assetra:1.0.1 .
 ```
 
 The Dockerfile uses BuildKit features (`# syntax=docker/dockerfile:1.7`, cache mounts), which current Docker
@@ -238,7 +238,7 @@ versions enable by default. For both architectures:
 
 ```bash
 docker buildx build -f deploy/Dockerfile --platform linux/amd64,linux/arm64 \
-  --build-arg VERSION=1.0.0 -t registry.example.internal/assetra:1.0.0 --push .
+  --build-arg VERSION=1.0.1 -t registry.example.internal/assetra:1.0.1 --push .
 ```
 
 Then set `image:` in the compose file to your tag and start without `--build`.
@@ -257,7 +257,7 @@ docker run -d --name assetra --restart unless-stopped \
   -p 127.0.0.1:8000:8000 -v assetra-data:/data \
   --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges:true \
   -e ASSETRA_BASE_URL=http://localhost:8000 \
-  registry.example.internal/assetra:1.0.0
+  registry.example.internal/assetra:1.0.1
 docker logs assetra 2>&1 | grep -i "setup token"
 ```
 

@@ -159,7 +159,7 @@ export class ModulesPage implements OnInit {
       });
       await Promise.all([
         this.load(),
-        this.session.reloadModules().catch(() => undefined),
+        this.session.refresh().catch(() => undefined),
         this.catalog.loadTypes(true).catch(() => undefined),
         this.catalog.loadRelationTypes(true).catch(() => undefined),
       ]);

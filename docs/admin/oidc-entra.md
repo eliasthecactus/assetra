@@ -86,7 +86,7 @@ Open **Administration → Auth sources → New auth source** and fill in:
 | Provider | Microsoft Entra ID |
 | Name | `Microsoft Entra ID` (label of the sign-in button) |
 | Identifier | `entra` |
-| Tenant ID or domain | the **Directory (tenant) ID**, for example `00000000-0000-0000-0000-000000000000` |
+| Directory (tenant) ID | the **Directory (tenant) ID** GUID from the app registration's overview page, for example `00000000-0000-0000-0000-000000000000` (required) |
 | Issuer URL | filled in automatically: `https://login.microsoftonline.com/<tenant ID>/v2.0` |
 | Client ID | the **Application (client) ID** |
 | Client secret | the secret **Value** |
@@ -95,10 +95,14 @@ Open **Administration → Auth sources → New auth source** and fill in:
 | Create users on first sign-in (just-in-time provisioning) | on |
 
 !!! warning "Use the tenant ID, not a domain name"
-    The form accepts a domain such as `example.onmicrosoft.com`, but Entra ID's discovery document always names the
-    issuer with the tenant **ID**. Assetra compares both and refuses a mismatch (`discovery_failed`). Use the
-    Directory (tenant) ID. The issuer must have exactly the form `https://login.microsoftonline.com/<tenant>/v2.0`;
-    anything else is rejected with `422`.
+    Entra ID's discovery document always names the issuer with the tenant **GUID**, and Assetra refuses an issuer
+    that does not match it (`discovery_failed`). The form therefore accepts only a GUID: a domain such as
+    `example.onmicrosoft.com` is refused with "Enter the Directory (tenant) ID as a GUID (32 hexadecimal digits in
+    the form 8-4-4-4-12), not as a domain.", and the issuer must have exactly the form
+    `https://login.microsoftonline.com/<tenant GUID>/v2.0` ("For Entra ID the issuer must be
+    https://login.microsoftonline.com/<tenant GUID>/v2.0."). The API checks the form of the issuer URL (`422` for
+    anything else) but still accepts a domain in place of the GUID; such a source then fails the connection test
+    and every sign-in with `discovery_failed`.
 
 Save, then click **Test connection**. "Discovery document loaded. Issuer: ..." confirms that Assetra reaches Entra ID
 and that the issuer matches. The test does not check the client ID or the secret.

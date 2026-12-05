@@ -130,6 +130,13 @@ async def export_assets(
     try:
         stream = importexport.export_assets(session, ctx, fmt=format, type_key=type, filter_expr=filter, q=q)
         first = await anext(stream)  # validates parameters before the response starts
+        rows = await importexport.count_export(session, ctx, type_key=type, filter_expr=filter, q=q)
+        # audited before the download starts, like the CLI export
+        async for w in rt.db.write_session():
+            await importexport.record_export(
+                w, ctx, fmt=format, type_key=type, filter_expr=filter, q=q, rows=rows
+            )
+            await events.commit(w)
     except BaseException:
         await session.close()
         raise

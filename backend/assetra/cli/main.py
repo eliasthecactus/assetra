@@ -403,23 +403,18 @@ async def export(
     filter_expr: str | None,
     q: str | None,
 ) -> None:
-    from assetra.core import events, history
-    from assetra.core.assets.importexport import export_assets
+    from assetra.core import events
+    from assetra.core.assets.importexport import count_export, export_assets, record_export
 
     ctx = _cli_ctx()
     async with runtime(settings) as rt:
         async with rt.db.sessionmaker() as s:
+            rows = await count_export(s, ctx, type_key=type_key, filter_expr=filter_expr, q=q)
             await _write_chunks(
                 export_assets(s, ctx, fmt=fmt, type_key=type_key, filter_expr=filter_expr, q=q), sink
             )
         async with write_session(rt) as w:
-            await history.record(
-                w,
-                ctx,
-                entity_type="export",
-                action="exported",
-                diff={"format": fmt, "type": type_key, "filter": filter_expr, "q": q},
-            )
+            await record_export(w, ctx, fmt=fmt, type_key=type_key, filter_expr=filter_expr, q=q, rows=rows)
             await events.commit(w)
 
 

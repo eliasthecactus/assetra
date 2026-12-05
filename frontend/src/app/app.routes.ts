@@ -41,10 +41,21 @@ export const routes: Routes = [
       },
       {
         path: 'isms',
-        title: 'ISMS · Assetra',
         canActivate: [permissionGuard],
         data: { permissions: ['isms:read'], module: 'isms' },
-        loadComponent: () => import('./features/isms/isms-overview.page').then((m) => m.IsmsOverviewPage),
+        children: [
+          {
+            path: '',
+            pathMatch: 'full',
+            title: 'ISMS · Assetra',
+            loadComponent: () => import('./features/isms/isms-overview.page').then((m) => m.IsmsOverviewPage),
+          },
+          {
+            path: 'approvals',
+            title: 'ISMS approvals · Assetra',
+            loadComponent: () => import('./features/isms/isms-approvals.page').then((m) => m.IsmsApprovalsPage),
+          },
+        ],
       },
       {
         path: 'admin',

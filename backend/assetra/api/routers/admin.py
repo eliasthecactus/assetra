@@ -74,7 +74,7 @@ from assetra.core.models import (
     UserSession,
 )
 from assetra.core.module_admin import module_infos, set_module_enabled
-from assetra.core.rbac import ADMIN_WILDCARD, CORE_PERMISSIONS, AuthContext, Scope
+from assetra.core.rbac import CORE_PERMISSIONS, AuthContext, Scope, is_known_permission
 from assetra.core.runtime import Runtime
 
 router = APIRouter(prefix="/admin", tags=["admin"])
@@ -129,15 +129,13 @@ def _check_grantable(ctx: AuthContext, permissions: Iterable[str]) -> None:
 
 
 def _validate_permissions(perms: list[str], catalog: dict[str, str], field: str = "permissions") -> list[str]:
-    """Known permission strings, ``*`` or ``<prefix>.*`` wildcards covering at least one known permission."""
+    """Known permission strings, ``*`` or ``<module>.*`` for a module that has permissions (``isms.*``)."""
     cleaned = sorted({p.strip() for p in perms if p.strip()})
-    errors = []
-    for p in cleaned:
-        if p == ADMIN_WILDCARD or p in catalog:
-            continue
-        if p.endswith(".*") and any(k.startswith(p[:-1]) for k in catalog):
-            continue
-        errors.append({"field": field, "message": f"unknown permission {p!r}"})
+    errors = [
+        {"field": field, "message": f"unknown permission {p!r}"}
+        for p in cleaned
+        if not is_known_permission(p, catalog)
+    ]
     if errors:
         raise ValidationFailed("unknown permissions", errors=errors)
     return cleaned

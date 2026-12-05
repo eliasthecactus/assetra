@@ -585,11 +585,52 @@ export interface Protection {
   justification: string | null;
   updated_at: string | null;
   updated_by: string | null;
+  /** The asset's pending four-eyes change request, if any. */
+  pending_request: IsmsChangeRequest | null;
 }
 
+/** Body of `PUT /isms/assets/{id}/protection` (`ProtectionPut`). */
 export interface ProtectionWrite extends CIA {
   override: boolean;
   justification?: string | null;
+  /** Reason for the change: history reason when applied, request comment when held for approval. */
+  comment?: string | null;
+}
+
+export type CiaKey = keyof CIA;
+export type ChangeRequestStatus = 'pending' | 'approved' | 'rejected' | 'withdrawn';
+export const CHANGE_REQUEST_STATUSES: ChangeRequestStatus[] = ['pending', 'approved', 'rejected', 'withdrawn'];
+
+/** A protection change of a crown jewel held back for a second person's approval. */
+export interface IsmsChangeRequest {
+  id: string;
+  asset_id: string;
+  asset_name: string;
+  asset_type_key: string;
+  status: ChangeRequestStatus;
+  requested: CIA & { override: boolean; justification: string | null };
+  before: CIA;
+  after: CIA;
+  lowered: CiaKey[];
+  comment: string | null;
+  requested_by: string | null;
+  requested_by_name: string;
+  requested_at: string;
+  decided_by: string | null;
+  decided_by_name: string | null;
+  decided_at: string | null;
+  decision_comment: string | null;
+}
+
+/** Result of a protection PUT: applied directly (200) or held as a change request (202). */
+export type ProtectionSaveResult =
+  | { kind: 'applied'; protection: Protection }
+  | { kind: 'requested'; request: IsmsChangeRequest };
+
+export interface UnclassifiedAsset {
+  id: string;
+  name: string;
+  type_key: string;
 }
 
 export interface IsmsScaleLevel {

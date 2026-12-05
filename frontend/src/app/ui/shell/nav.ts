@@ -11,6 +11,22 @@ export interface NavItem {
   permissions: string[];
   section: 'main' | 'modules' | 'admin';
   keywords?: string;
+  /** Highlight only on this exact route (another entry lives below it). */
+  exact?: boolean;
+}
+
+/**
+ * Pages of a module that the frontend ships even when the module's UI manifest does not list them
+ * (shown only while the module is enabled; a manifest entry for the same route wins).
+ */
+const MODULE_PAGES: Record<string, { route: string; icon: string; permission: string; labelKey: string }[]> = {
+  isms: [{ route: '/isms/approvals', icon: 'check-square', permission: 'isms:read', labelKey: 'modules.isms.approvals' }],
+};
+
+/** Label key of a module menu entry: `modules.<id>.menu` for `/<id>`, else `modules.<id>.<last route segment>`. */
+export function moduleLabelKey(moduleId: string, route: string): string {
+  const segments = route.split('/').filter(Boolean);
+  return segments.length <= 1 ? `modules.${moduleId}.menu` : `modules.${moduleId}.${segments.at(-1)}`;
 }
 
 const CORE_ITEMS: (Omit<NavItem, 'label'> & { labelKey: string })[] = [
@@ -39,16 +55,21 @@ export class Navigation {
     const modules: NavItem[] = this.session
       .modules()
       .filter((m) => m.enabled)
-      .flatMap((m) =>
-        (m.ui.menu ?? []).map((entry) => ({
-          label: this.i18n.tOr(`modules.${m.id}.menu`, entry.label),
+      .flatMap((m) => {
+        const menu = m.ui.menu ?? [];
+        const extra = (MODULE_PAGES[m.id] ?? [])
+          .filter((p) => !menu.some((e) => e.route === p.route))
+          .map((p) => ({ label: this.i18n.t(p.labelKey), route: p.route, icon: p.icon, permission: p.permission }));
+        return [...menu, ...extra].map((entry) => ({
+          label: this.i18n.tOr(moduleLabelKey(m.id, entry.route), entry.label),
           route: entry.route,
           icon: iconClass(entry.icon),
           permissions: entry.permission ? [entry.permission] : [],
           section: 'modules' as const,
           keywords: m.name,
-        })),
-      );
-    return [...core, ...modules].filter((i) => this.session.has(...i.permissions));
+        }));
+      });
+    const visible = [...core, ...modules].filter((i) => this.session.has(...i.permissions));
+    return visible.map((i) => (visible.some((o) => o.route.startsWith(`${i.route}/`)) ? { ...i, exact: true } : i));
   });
 }

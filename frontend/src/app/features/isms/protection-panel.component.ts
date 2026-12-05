@@ -1,17 +1,20 @@
 import { Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
-import { MessageService } from 'primeng/api';
+import { ConfirmationService, MessageService } from 'primeng/api';
 import { ButtonModule } from 'primeng/button';
 import { CheckboxModule } from 'primeng/checkbox';
 import { MessageModule } from 'primeng/message';
 import { SelectModule } from 'primeng/select';
 import { TextareaModule } from 'primeng/textarea';
-import { CIA, IsmsScaleLevel, Protection } from '../../api/models';
+import { CIA, IsmsChangeRequest, IsmsScaleLevel, Protection } from '../../api/models';
 import { IsmsApi } from '../../api/isms.api';
 import { CanDirective } from '../../core/auth/can.directive';
+import { Session } from '../../core/auth/session.service';
 import { I18n, TranslatePipe } from '../../core/i18n/i18n.service';
 import { fieldErrors, problemMessage, problemOf } from '../../core/problem';
+import { isCrownJewel, requestActions } from './change-request';
+import { ChangeRequestSummaryComponent } from './change-request-summary.component';
 
 export const CIA_KEYS: (keyof CIA)[] = ['confidentiality', 'integrity', 'availability'];
 
@@ -28,6 +31,7 @@ export const CIA_KEYS: (keyof CIA)[] = ['confidentiality', 'integrity', 'availab
     TextareaModule,
     CanDirective,
     TranslatePipe,
+    ChangeRequestSummaryComponent,
   ],
   template: `
     @if (loading()) {
@@ -39,6 +43,34 @@ export const CIA_KEYS: (keyof CIA)[] = ['confidentiality', 'integrity', 'availab
         <p class="muted small">
           {{ (p.is_primary ? 'isms.primaryHint' : 'isms.supportingHint') | t }}
         </p>
+        @if (p.pending_request; as r) {
+          <section class="pending" role="status" aria-labelledby="pending-title" data-testid="pending-request">
+            <h3 id="pending-title"><i class="pi pi-hourglass" aria-hidden="true"></i> {{ 'isms.pendingTitle' | t }}</h3>
+            <p class="small">
+              {{ 'isms.pendingText' | t: { by: r.requested_by_name, at: i18n.dateTime(r.requested_at) } }}
+            </p>
+            <app-change-request-summary [request]="r" [levels]="levels()" />
+            @let actions = pendingActions();
+            @if (actions?.own) {
+              <p class="muted small">{{ 'isms.ownRequestHint' | t }}</p>
+            }
+            <div class="row">
+              @if (actions?.canWithdraw) {
+                <p-button
+                  [label]="'isms.withdraw' | t"
+                  icon="pi pi-undo"
+                  severity="secondary"
+                  [outlined]="true"
+                  size="small"
+                  [loading]="withdrawing()"
+                  data-testid="request-withdraw"
+                  (onClick)="withdraw(r)"
+                />
+              }
+              <a routerLink="/isms/approvals" class="small">{{ 'isms.openApprovals' | t }}</a>
+            </div>
+          </section>
+        }
         <table class="cia">
           <caption class="sr-only">{{ 'isms.protectionTitle' | t }}</caption>
           <thead>
@@ -123,6 +155,9 @@ export const CIA_KEYS: (keyof CIA)[] = ['confidentiality', 'integrity', 'availab
                   </div>
                 }
               </div>
+              @if (crownJewel()) {
+                <p-message severity="info" [text]="'isms.crownJewelHint' | t" data-testid="crown-jewel-hint" />
+              }
               @if (!p.is_primary) {
                 <div class="field-check">
                   <p-checkbox inputId="prot-override" name="override" [binary]="true" [(ngModel)]="override" />
@@ -146,12 +181,26 @@ export const CIA_KEYS: (keyof CIA)[] = ['confidentiality', 'integrity', 'availab
                   <span class="error-text" role="alert">{{ errors()['justification'] }}</span>
                 }
               </div>
+              <div class="field">
+                <label for="prot-comment">{{ 'isms.changeComment' | t }}</label>
+                <textarea
+                  pTextarea
+                  id="prot-comment"
+                  name="comment"
+                  rows="2"
+                  maxlength="4000"
+                  [(ngModel)]="comment"
+                  aria-describedby="prot-comment-help"
+                  [fluid]="true"
+                ></textarea>
+                <span class="help" id="prot-comment-help">{{ 'isms.changeCommentHelp' | t }}</span>
+              </div>
               @if (formError()) {
-                <p-message severity="error">{{ formError() }}</p-message>
+                <p-message severity="error" data-testid="protection-error">{{ formError() }}</p-message>
               }
               <div class="form-actions">
                 <p-button type="button" [label]="'common.cancel' | t" severity="secondary" [text]="true" (onClick)="editing.set(false)" />
-                <p-button type="submit" [label]="'common.save' | t" icon="pi pi-check" [loading]="busy()" />
+                <p-button type="submit" [label]="'common.save' | t" icon="pi pi-check" [loading]="busy()" data-testid="protection-save" />
               </div>
             </form>
           }
@@ -185,11 +234,29 @@ export const CIA_KEYS: (keyof CIA)[] = ['confidentiality', 'integrity', 'availab
       margin: 0.35rem 0 0;
       padding-left: 1.2rem;
     }
+    .pending {
+      display: flex;
+      flex-direction: column;
+      gap: 0.5rem;
+      max-width: 40rem;
+      padding: 0.75rem 1rem;
+      border: 1px solid var(--p-orange-400);
+      border-radius: var(--app-radius);
+      h3 {
+        margin: 0;
+        font-size: 1rem;
+      }
+      p {
+        margin: 0;
+      }
+    }
   `,
 })
 export class ProtectionPanelComponent {
   private readonly isms = inject(IsmsApi);
   private readonly toast = inject(MessageService);
+  private readonly confirm = inject(ConfirmationService);
+  private readonly session = inject(Session);
   protected readonly i18n = inject(I18n);
 
   readonly assetId = input.required<string>();
@@ -203,12 +270,24 @@ export class ProtectionPanelComponent {
   protected readonly busy = signal(false);
   protected readonly errors = signal<Record<string, string>>({});
   protected readonly formError = signal<string | null>(null);
+  protected readonly withdrawing = signal(false);
 
   protected draft: CIA = { confidentiality: null, integrity: null, availability: null };
   protected override = false;
   protected justification = '';
+  protected comment = '';
 
   protected readonly justificationRequired = computed(() => !this.protection()?.is_primary);
+  protected readonly crownJewel = computed(() => isCrownJewel(this.protection()?.effective));
+  protected readonly pendingActions = computed(() => {
+    const r = this.protection()?.pending_request;
+    return r
+      ? requestActions(r, this.session.me()?.id, {
+          approve: this.session.has('isms:approve'),
+          write: this.session.has('isms:write'),
+        })
+      : null;
+  });
 
   constructor() {
     effect(() => {
@@ -217,8 +296,8 @@ export class ProtectionPanelComponent {
     });
   }
 
-  private async load(id: string): Promise<void> {
-    this.loading.set(true);
+  private async load(id: string, quiet = false): Promise<void> {
+    if (!quiet) this.loading.set(true);
     this.loadError.set(false);
     try {
       const [scale, protection] = await Promise.all([
@@ -251,6 +330,7 @@ export class ProtectionPanelComponent {
     };
     this.override = p.override;
     this.justification = p.justification ?? '';
+    this.comment = '';
     this.errors.set({});
     this.formError.set(null);
     this.editing.set(true);
@@ -273,14 +353,30 @@ export class ProtectionPanelComponent {
     this.errors.set({});
     this.formError.set(null);
     try {
-      const saved = await this.isms.setProtection(
+      const result = await this.isms.setProtection(
         p.asset_id,
-        { ...this.draft, override, justification: this.justification.trim() || null },
+        {
+          ...this.draft,
+          override,
+          justification: this.justification.trim() || null,
+          comment: this.comment.trim() || null,
+        },
         { silent: true },
       );
-      this.protection.set(saved);
       this.editing.set(false);
-      this.toast.add({ severity: 'success', summary: this.i18n.t('common.saved'), life: 3000 });
+      if (result.kind === 'applied') {
+        this.protection.set(result.protection);
+        this.toast.add({ severity: 'success', summary: this.i18n.t('common.saved'), life: 3000 });
+      } else {
+        // Held back: the values only change once a second person approves the request.
+        this.protection.set({ ...p, pending_request: result.request });
+        this.toast.add({
+          severity: 'info',
+          summary: this.i18n.t('isms.submittedTitle'),
+          detail: this.i18n.t('isms.submittedText'),
+          life: 8000,
+        });
+      }
     } catch (err) {
       const problem = problemOf(err);
       this.errors.set(fieldErrors(problem));
@@ -288,5 +384,28 @@ export class ProtectionPanelComponent {
     } finally {
       this.busy.set(false);
     }
+  }
+
+  protected withdraw(request: IsmsChangeRequest): void {
+    this.confirm.confirm({
+      header: this.i18n.t('isms.withdrawTitle'),
+      message: this.i18n.t('isms.withdrawText'),
+      icon: 'pi pi-undo',
+      acceptLabel: this.i18n.t('isms.withdraw'),
+      rejectLabel: this.i18n.t('common.cancel'),
+      rejectButtonProps: { severity: 'secondary', text: true },
+      accept: async () => {
+        this.withdrawing.set(true);
+        try {
+          await this.isms.withdraw(request.id, null);
+          this.toast.add({ severity: 'success', summary: this.i18n.t('isms.withdrawn'), life: 3000 });
+        } catch {
+          // Shown by the global error handler; reload shows the request's current state.
+        } finally {
+          this.withdrawing.set(false);
+          await this.load(this.assetId(), true);
+        }
+      },
+    });
   }
 }

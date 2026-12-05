@@ -33,19 +33,20 @@ Entity types in 1.0:
 | `asset_type`, `relation_type` | Type designer changes |
 | `org_unit`, `tag` | Organisation changes |
 | `isms_protection` | Protection requirements (ISMS module) |
+| `isms_change_request` | Four-eyes change requests for crown jewels (ISMS module): `requested`, `approved`, `rejected`, `withdrawn` |
 | `auth` | `login`, `login_failed`, `logout`, `reauth`, `reauth_failed`, `break_glass_login`, `user_provisioned`, `roles_mapped`, `token_created`, `token_revoked` (personal tokens), setup events |
 | `setting` | Base URL, local sign-in policy, session timeouts, setup completion |
 | `auth_source` | Auth source created, updated, deleted (configuration without the secret) |
 | `role`, `role_assignment` | Custom roles and role assignments |
 | `principal` | User flags (active, break-glass), MFA reset, service accounts and their tokens, break-glass accounts created by the CLI |
 | `module` | Module enabled or disabled |
-| `export` | Asset export from the command line |
+| `export` | Asset exports from the web interface, the API and the command line (action `exported`; diff `format`, `type`, `filter`, `q` and `rows`, the number of exported assets; `source` shows the channel) |
 | `audit` | Audit log exported |
 | `system` | Backup created, backup restored, secret key rotated (command line) |
 
 **Severity `high`** marks security-relevant events: break-glass sign-ins, changes to the local sign-in policy, auth
 sources, roles, role assignments and user flags, MFA resets, break-glass account creation, setup completion, asset
-purges, lowering the protection of a crown jewel (ISMS), backup restore and secret key rotation. Filter on it to review the critical changes of a period.
+purges, lowering the protection of a crown jewel and approving or rejecting such a change request (ISMS), backup restore and secret key rotation. Filter on it to review the critical changes of a period.
 
 Secrets are never recorded: auth source client secrets appear as `***`, token values and passwords are not stored,
 and confidential asset fields are redacted in diffs for readers without `assets.confidential:read`.

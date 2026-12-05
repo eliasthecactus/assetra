@@ -100,7 +100,8 @@ Readiness recovers without a restart once `assetra migrate` has run. A fresh, em
 
 ## Module migration branches
 
-Every module that has its own tables ships an Alembic branch named after the module ID (in 1.0: `isms`). Consequences
+Every module that has its own tables ships an Alembic branch named after the module ID (in 1.0: `isms`; 1.0.1 adds
+a second `isms` migration for the change requests of the four-eyes approval). Consequences
 for operators:
 
 - Only **enabled** modules are migrated at start and checked by `/readyz`.

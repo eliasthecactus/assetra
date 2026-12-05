@@ -11,38 +11,50 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 
 from assetra.core.types.fields import FIELD_NAME_RE, RESERVED_FIELD_NAMES, FieldDef
 
-KEY_RE = re.compile(r"^[a-z][a-z0-9_]{0,62}$")
-STATUS_RE = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
+KEY_RE = re.compile(r"[a-z][a-z0-9_]{0,62}")
+STATUS_MAX_LENGTH = 40  # Asset.status is String(40)
+STATUS_RE = re.compile(r"[a-z][a-z0-9_]*")
 DEFAULT_STATUSES = ["planned", "in_stock", "in_use", "in_repair", "retired", "disposed"]
 Cardinality = Literal["one_to_one", "one_to_many", "many_to_one", "many_to_many"]
 BUILTIN_DIR = Path(__file__).parent / "builtin"
 
 
 def check_key(value: str) -> str:
-    if not KEY_RE.match(value):
+    if not KEY_RE.fullmatch(value):
         raise ValueError("must match ^[a-z][a-z0-9_]{0,62}$")
     return value
 
 
 def check_fields(fields: dict[str, FieldDef]) -> dict[str, FieldDef]:
     for name in fields:
-        if not FIELD_NAME_RE.match(name):
+        if not FIELD_NAME_RE.fullmatch(name):
             raise ValueError(f"field name {name!r} must match ^[a-z][a-z0-9_]{{0,62}}$")
         if name in RESERVED_FIELD_NAMES:
             raise ValueError(f"field name {name!r} is reserved for a core asset field")
     return fields
 
 
+def status_errors(statuses: list[str]) -> list[str]:
+    """Problems with a lifecycle status list (empty list = valid)."""
+    if not statuses:
+        return ["statuses must not be empty"]
+    errors = []
+    if len(set(statuses)) != len(statuses):
+        errors.append("statuses must be unique")
+    for s in statuses:
+        if len(s) > STATUS_MAX_LENGTH:
+            errors.append(f"status {s!r} is longer than {STATUS_MAX_LENGTH} characters")
+        elif not STATUS_RE.fullmatch(s):
+            errors.append(f"status {s!r} must match ^[a-z][a-z0-9_]{{0,39}}$")
+    return errors
+
+
 def check_statuses(statuses: list[str] | None) -> list[str] | None:
     if statuses is None:
         return None
-    if not statuses:
-        raise ValueError("statuses must not be empty")
-    if len(set(statuses)) != len(statuses):
-        raise ValueError("statuses must be unique")
-    for s in statuses:
-        if not STATUS_RE.match(s):
-            raise ValueError(f"status {s!r} must match ^[a-z][a-z0-9_]{{0,39}}$")
+    errors = status_errors(statuses)
+    if errors:
+        raise ValueError("; ".join(errors))
     return statuses
 
 

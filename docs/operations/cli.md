@@ -54,7 +54,7 @@ Conventions:
 | [`rotate-key`](#rotate-key) | Re-encrypt stored secrets with a new secret key |
 | [`openapi`](#openapi) | Write the OpenAPI document |
 
-Global options: `-h`, `--help` (also per command) and `--version` (prints `assetra 1.0.0`).
+Global options: `-h`, `--help` (also per command) and `--version` (prints `assetra 1.0.1`).
 
 ## serve
 
@@ -180,7 +180,7 @@ assetra modules disable MODULE_ID
 ```text
 assets_apps   enabled   1.0.0     Applications  requires core>=1.0
 assets_cloud  disabled  1.0.0     Cloud resources  requires core>=1.0
-isms          enabled   1.0.0     ISMS  requires core>=1.0
+isms          enabled   1.0.1     ISMS  requires core>=1.0
 ```
 
 `enable` checks dependencies, runs the module's migrations and syncs its types; `disable` refuses while enabled
@@ -212,7 +212,9 @@ docker compose exec -T assetra assetra export --format csv --type laptop > lapto
 ```
 
 The CLI runs with full system rights, so the export contains confidential fields as well. CSV cells that a
-spreadsheet would interpret as a formula are prefixed with `'`. The export is recorded in the history.
+spreadsheet would interpret as a formula are prefixed with `'`. The export is recorded in the audit log (entity type
+`export`, source `cli`, with format, type, filter, search text and the number of exported assets), like exports
+through the web interface and the API.
 
 ## audit verify
 

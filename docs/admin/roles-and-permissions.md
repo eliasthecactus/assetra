@@ -56,10 +56,10 @@ Notes:
 
 | Field | API field | Rules |
 |---|---|---|
-| Key | `key` | Lowercase letters, digits and `_`, starting with a letter, 2 to 63 characters; cannot be changed later. |
+| Key | `key` | 2 to 63 characters: lowercase letters, digits and `_`, starting with a letter (`^[a-z][a-z0-9_]{1,62}$`); no hyphens. Cannot be changed later. The form checks the same rule before saving. |
 | Name | `name` | Display name. |
 | Description | `description` | Optional. |
-| Permissions | `permissions` | Known permission strings or wildcards (see below). |
+| Permissions | `permissions` | Known permission strings or wildcards (see below); anything else is refused with `422` ("unknown permission"). |
 
 Editing and deleting a custom role are sensitive actions (re-authentication required). A role cannot be deleted while
 it is assigned or used in an auth source's role mapping (`409` with `assignments` and `auth_sources`). Changes to a
@@ -78,18 +78,31 @@ curl -X POST "$ASSETRA_URL/api/v1/admin/roles" \
 | Wildcard | Matches |
 |---|---|
 | `*` | Every permission, including those of modules enabled later. Only holders of `*` can grant it. |
-| `<prefix>.*` | Every permission whose key starts with `<prefix>.` |
+| `<module>.*` | Every permission of that module: both `<module>:<action>` and `<module>.<resource>:<action>`. `<module>` must be the module part of at least one known permission. |
 
-The prefix form matches the text before `.*` followed by a dot, so in 1.0:
+The module part of a permission is the text before the first `.` or `:`. So in 1.0:
 
+- `isms.*` covers `isms:read`, `isms:write` and `isms:approve` (and future `isms.<resource>:<action>` permissions).
 - `admin.*` covers `admin.auth:manage`, `admin.users:manage`, `admin.roles:manage` and `admin.modules:manage`.
-- `assets.*` covers only `assets.confidential:read`, **not** `assets:read` or `assets:write`.
-- `history.*` covers only `history.own:read`.
-- `isms.*` is rejected (`422 unknown permission`), because the ISMS permissions are named `isms:read`, `isms:write`
-  and `isms:approve` (colon, not dot). List them individually.
+- `assets.*` covers every `assets` permission: `assets:read`, `assets:write`, ..., `assets.confidential:read`.
+- `history.*` covers `history:read` and `history.own:read`.
+- A wildcard never reaches into another module: `isms.*` does not match a permission of a module called `ismsx`.
+
+!!! note "Changed in 1.0.1"
+    In 1.0.0, `isms.*` was refused and `assets.*` covered only `assets.confidential:read`. Roles saved with
+    `assets.*` or `history.*` grant more since 1.0.1; review them after the upgrade.
+
+Granting a wildcard is subject to the [no-escalation rule](#no-escalation) like any other permission: you need
+`*` or the same wildcard yourself; holding all individual permissions of the module is not enough.
+
+The **Roles** page offers the permissions of the catalog as checkboxes and cannot add a `<module>.*` wildcard. Create
+such roles through the API (`POST /api/v1/admin/roles`); the page lists the wildcard under "Other permissions on this
+role:" and keeps it when you save.
 
 Wildcards are allowed in roles, not in token scopes (tokens accept `*` or exact permission keys).
-`GET /api/v1/meta/me` always returns the expanded list of permissions.
+`GET /api/v1/meta/me` always returns the expanded list of permissions. Wildcards are expanded against the
+permissions of the enabled modules: when an administrator enables or disables a module in the interface, the
+navigation and permissions of the current session are refreshed without reloading the page.
 
 ## Assigning roles
 

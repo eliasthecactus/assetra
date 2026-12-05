@@ -39,7 +39,7 @@ Legend: **V** Viewer, **C** Contributor, **AM** Asset manager, **SO** Security o
 |---|---|---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
 | `isms:read` | ISMS (`isms`) | Read protection requirements and the ISMS overview | | | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `isms:write` | ISMS (`isms`) | Set protection requirements and overrides | | | | ✓ | ✓ | | ✓ |
-| `isms:approve` | ISMS (`isms`) | Lower the protection requirements of crown jewels | | | | | ✓ | | ✓ |
+| `isms:approve` | ISMS (`isms`) | Approve or reject change requests that lower the protection of crown jewels | | | | | ✓ | | ✓ |
 
 The other first-party modules (IT assets, Network objects, Internet assets, Applications, Cloud resources) add asset
 and relation types but no permissions. See [Modules](../admin/modules.md).
@@ -53,7 +53,7 @@ and relation types but no permissions. See [Modules](../admin/modules.md).
 | `assets:delete` | `DELETE /assets/{id}` (soft delete), `POST /assets/{id}/restore`. |
 | `assets:purge` | `DELETE /assets/{id}?purge=true` on a soft-deleted asset; also needs a recent re-authentication. |
 | `assets:import` | `POST /import` (dry run and apply); the **Import** page. |
-| `assets:export` | `GET /export`. |
+| `assets:export` | `GET /export`; every export is recorded in the audit log. |
 | `assets:bulk` | `POST /assets:bulk`; creating shared saved views. |
 | `assets.confidential:read` | Values of confidential fields, filtering on them, writing them. |
 | `types:read` | `GET /types`, `/types/{key}`, `/relation-types`. |
@@ -68,14 +68,14 @@ and relation types but no permissions. See [Modules](../admin/modules.md).
 | `admin.users:manage` | `/admin/users`, role assignments, MFA reset, `/admin/service-accounts`; **Users** and **Service accounts** pages. |
 | `admin.roles:manage` | `/admin/roles`; **Roles** page. |
 | `admin.modules:manage` | `/admin/modules`; **Modules** page; module selection in the setup wizard. |
-| `isms:read` | `GET /isms/scale`, `/isms/assets/{id}/protection`, `/isms/overview`; **ISMS** menu and **Protection** tab. |
-| `isms:write` | `PUT /isms/assets/{id}/protection`. |
-| `isms:approve` | Lowering any value of a crown jewel (effective protection contains 4). |
+| `isms:read` | `GET /isms/scale`, `/isms/assets/{id}/protection`, `/isms/overview`, `/isms/unclassified-primary`, `/isms/change-requests`, `/isms/change-requests/{id}`; **ISMS** and **ISMS approvals** menus and **Protection** tab. |
+| `isms:write` | `PUT /isms/assets/{id}/protection` (lowering a crown jewel creates a change request instead of applying it), `POST /isms/change-requests/{id}/withdraw` (own requests only). |
+| `isms:approve` | `POST /isms/change-requests/{id}/approve` and `/reject` for requests of other people: the four-eyes approval of changes that lower any value of a crown jewel (effective protection contains 4). |
 
-All paths are relative to `/api/v1`.
+All paths are relative to `/api/v1`. Every `/isms` endpoint additionally needs `assets:read`.
 
 ## Wildcards
 
-Roles may contain `*` (every permission, now and in the future) or `<prefix>.*` (every permission whose key starts
-with `<prefix>.`; in 1.0 useful mainly as `admin.*`). Token scopes accept only `*` and exact keys. Details:
+Roles may contain `*` (every permission, now and in the future) or `<module>.*` (every permission of that module,
+for example `isms.*` or `admin.*`). Token scopes accept only `*` and exact keys. Details:
 [Wildcards](../admin/roles-and-permissions.md#wildcards).

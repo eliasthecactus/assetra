@@ -1,8 +1,11 @@
 import { AssetType } from '../../api/models';
 import { fieldLabel } from '../../schema-ui/attributes-form';
 
-/** Core import targets (besides `attr.<field>`), in display order. */
-export const CORE_TARGETS = ['name', 'status', 'owner', 'org_unit', 'location', 'criticality', 'tags'] as const;
+/**
+ * Core import targets (besides `attr.<field>`), in display order. `id` identifies existing assets for
+ * `match_on=id` (upsert) and is never written.
+ */
+export const CORE_TARGETS = ['id', 'name', 'status', 'owner', 'org_unit', 'location', 'criticality', 'tags'] as const;
 
 /** Header synonyms (normalized) for core targets, applied after exact and field-name matches. */
 const SYNONYMS: Record<string, string> = {
@@ -31,8 +34,8 @@ const SYNONYMS: Record<string, string> = {
   labels: 'tags',
 };
 
-/** Source columns that are never mapped to a target (`id` is only used by `match_on=id`). */
-const IGNORED = new Set(['id', 'typekey', 'type', 'typename', 'version', 'createdat', 'updatedat', 'deletedat']);
+/** Source columns that are never mapped to a target (export metadata). */
+const IGNORED = new Set(['typekey', 'type', 'typename', 'version', 'createdat', 'updatedat', 'deletedat']);
 
 export interface TargetOption {
   value: string;
