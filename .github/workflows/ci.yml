@@ -19,7 +19,7 @@ jobs:
     defaults: { run: { working-directory: backend } }
     steps:
       - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@v7
         with: { enable-cache: true }
       - run: uv sync --frozen
       - run: uv run ruff check .
@@ -39,7 +39,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@v7
       - run: uvx bandit -q -r backend/assetra backend/assetra_modules -x '*/tests/*'
       - run: uvx semgrep scan --config p/python --config p/typescript --error --metrics=off
 
@@ -61,7 +61,7 @@ jobs:
     defaults: { run: { working-directory: frontend } }
     steps:
       - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@v7
       - uses: actions/setup-node@v6
         with: { node-version: 24, cache: npm, cache-dependency-path: frontend/package-lock.json }
       - run: cd ../backend && uv sync --frozen
