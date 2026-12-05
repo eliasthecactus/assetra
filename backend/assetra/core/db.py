@@ -6,7 +6,7 @@ import asyncio
 import os
 import secrets
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from datetime import UTC, datetime
 from typing import Any
 
@@ -115,11 +115,11 @@ class Database:
             cur.execute("PRAGMA synchronous=NORMAL")
             cur.close()
 
-    async def session(self) -> AsyncIterator[AsyncSession]:
+    async def session(self) -> AsyncGenerator[AsyncSession]:
         async with self.sessionmaker() as s:
             yield s
 
-    async def write_session(self) -> AsyncIterator[AsyncSession]:
+    async def write_session(self) -> AsyncGenerator[AsyncSession]:
         """Session for mutating requests. Caller commits explicitly; uncommitted work is rolled back."""
         if self.is_sqlite:
             async with self._write_lock, self.sessionmaker() as s:

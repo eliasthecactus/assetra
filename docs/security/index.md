@@ -2,10 +2,11 @@
 
 Assetra holds a map of an organisation's most valuable assets and how they depend on each other, so it is built and
 operated as a sensitive system; the target is OWASP ASVS 5.0 level 2. This page describes the security model of
-version 1.0 as implemented: how browsers and API clients authenticate, how passwords, TOTP and stored secrets are
+version 1.1 as implemented: how browsers and API clients authenticate, how passwords, TOTP and stored secrets are
 protected, how permissions and scopes restrict data, what the audit log guarantees, which limits and headers apply,
 and how the software supply chain is secured. For a step-by-step list of what to configure, use the
-[Hardening checklist](hardening.md). To report a vulnerability, see [Reporting](#reporting-vulnerabilities).
+[Hardening checklist](hardening.md); for threats, mitigations and residual risks per component, see the
+[Threat model](threat-model.md). To report a vulnerability, see [Reporting](#reporting-vulnerabilities).
 
 !!! warning "In active development"
     Assetra is not production-ready yet, and AI coding tools were used heavily to write it. Review the code before
@@ -51,10 +52,11 @@ need no CSRF header, because browsers do not attach them automatically.
 ### Re-authentication
 
 Sensitive actions need a login or re-authentication within the last `ASSETRA_REAUTH_WINDOW_MINUTES` (default 10):
-role and role assignment changes, user flags, auth source changes, the local login policy, purging assets and MFA
-resets. Otherwise the API answers `403 reauth-required` with a hint where to re-authenticate. Local users confirm
-with password and TOTP code; OIDC users go through their identity provider again. API tokens can never
-re-authenticate, so they cannot perform these actions.
+creating, changing and deleting roles, role assignment changes, user flags, creating service accounts and service
+account tokens, auth source changes, the local login policy, purging assets and MFA resets. Otherwise the API answers
+`403 reauth-required` with a hint where to re-authenticate. Local users confirm with password and TOTP code; OIDC
+users go through their identity provider again, which must put `auth_time` into the ID token (a re-authentication
+without it fails). API tokens can never re-authenticate, so they cannot perform these actions.
 
 ### API tokens
 
@@ -62,6 +64,7 @@ re-authenticate, so they cannot perform these actions.
   tokens.
 - Shown once at creation; the database stores the SHA-256 hash and a 12-character display prefix.
 - Every token has scopes (permission strings) and an expiry (1 to 365 days), and can be revoked.
+- Personal tokens are created only from an interactive browser session; a token cannot create tokens.
 - A **personal token** can only carry permissions its owner holds, and its effective rights are the intersection of
   its scopes and the owner's current grants, including the owner's role scopes. Removing a role from the owner
   narrows the token immediately; deactivating the owner disables it.
@@ -76,7 +79,9 @@ provider.
   upgraded on login when the parameters change. Unknown usernames are verified against a dummy hash so response
   times do not reveal which accounts exist.
 - TOTP is mandatory for local accounts (RFC 6238, 6 digits, 30-second steps, one step of clock drift either way).
-  Each code is accepted only once. TOTP secrets are encrypted at rest.
+  Each code is accepted only once: the last accepted time step is stored with the account and updated
+  conditionally, so a code (or an older one still inside the drift window) is refused in every worker and after
+  restarts (audit reason `code_reused`). TOTP secrets are encrypted at rest.
 - Password and code are checked in one step; every failure returns the same message
   (`invalid username, password or code`), the real reason goes to the audit log.
 - After an identity provider works, local login can be restricted to break-glass accounts
@@ -119,22 +124,25 @@ permission strings, not the scopes of the caller's own assignments.
 A role assignment can be limited to part of the inventory by asset type (subtypes included), org unit, location and
 tag. Non-empty dimensions must all match; several values in one dimension are alternatives. Scopes are translated
 into SQL predicates in the repository layer, so lists, search, exports and every API client see the same filtered
-data. Assets outside a reader's scope answer `404`; writes need the permission within scope both before and after
-the change.
+data. Assets outside a reader's scope answer `404` and never match an import row; writes need the permission within
+scope both before and after the change.
 
 ### Confidential fields
 
 Fields marked `confidential` in a type are returned only to callers with `assets.confidential:read`. Others get the
 key with a `null` value and the field name in `redacted_fields`, so they know the field exists. They cannot write
-or filter on confidential fields, free-text search excludes confidential values, and history diffs show those
-fields as redacted.
+or filter on confidential fields, free-text search excludes confidential values, and diffs in the asset history,
+the audit log and the audit export show those fields as redacted. Removing a confidential field from a type or
+changing its sensitivity needs `assets.confidential:read` (unscoped) in addition to `types:write`, because it would
+expose the stored values.
 
 ### Separation of duties for crown jewels
 
 With the ISMS module, a change that lowers the protection requirements of a crown jewel (an asset rated "Very high"
 in any objective) is never applied by one person, whatever permissions they hold. It becomes a change request that
-a second person with `isms:approve` must approve; the requester cannot approve or reject their own request, and an
-approval is refused if the asset or its protection changed in the meantime. Every step is recorded in the audit log.
+a second person with `isms:approve` must approve; the requester cannot approve or reject their own request,
+service accounts cannot decide requests at all, and an approval is refused if the asset or its protection changed in
+the meantime. Every step is recorded in the audit log.
 See [Crown jewels and approval](../user-guide/isms.md#crown-jewels-and-approval).
 
 ## Data protection
@@ -162,11 +170,13 @@ interface, API and command line) is appended to
 `change_event` in the same transaction as the change. Each row stores `prev_hash` and
 `hash = sha256(prev_hash || canonical JSON of the row)`. Writers are serialised so the chain stays linear (an
 in-process lock on SQLite, an advisory lock on PostgreSQL). `assetra audit verify` and
-`GET /api/v1/admin/audit/verify` recompute the chain and report the first broken event. Rows are never updated or
-deleted by Assetra. See [ADR 0004](../adr/0004-tamper-evident-history.md) and [Audit log](../admin/audit-log.md).
+`GET /api/v1/admin/audit/verify` recompute the chain and report the first broken event and the head of the chain
+(id, hash and time of the newest verified event). Rows are never updated or deleted by Assetra. See [ADR 0004](../adr/0004-tamper-evident-history.md) and [Audit log](../admin/audit-log.md).
 
-The chain detects edits and deletions, not a complete rewrite by someone with full database access. Export events
-regularly to a system the database administrators cannot change.
+The chain detects edits, insertions and deletions before its head. It does not detect the removal of the newest
+events (the shorter chain is still valid) or a complete rewrite by someone with full database access: both are only
+visible by comparing the head with a copy kept outside the database. Record the head reported by `audit verify` and
+export events regularly to a system the database administrators cannot change.
 
 ## Limits
 
@@ -203,6 +213,10 @@ endpoints). Before each request the URL is checked:
   metadata address or host name (`metadata.google.internal`, `metadata.azure.com` and others), multicast,
   unspecified or reserved.
 
+Connections are pinned to the addresses that passed the check: the transport resolves the host itself and connects
+only to vetted addresses, so a name that resolves differently a second time (DNS rebinding) cannot redirect the
+request. TLS still verifies the certificate against the host name. Redirects are not followed.
+
 Private and loopback addresses stay allowed, because identity providers often run internally.
 
 ## HTTP security headers
@@ -218,13 +232,17 @@ Every response carries:
 | `Permissions-Policy` | Camera, microphone, geolocation, payment, USB and other features disabled |
 | `Cross-Origin-Opener-Policy` | `same-origin` |
 | `Cross-Origin-Resource-Policy` | `same-origin` |
+| `Cross-Origin-Embedder-Policy` | `require-corp` (since 1.1; on every response except the Swagger UI page `/api/v1/docs`) |
 | `Strict-Transport-Security` | `max-age=63072000; includeSubDomains`, only when `ASSETRA_BASE_URL` is `https` |
 | `Cache-Control` | `no-store` on `/api/...` responses (unless the endpoint sets its own) |
 
 No inline scripts are allowed. Inline styles are permitted because PrimeNG injects its design tokens as `<style>`
 elements at runtime; see [ADR 0006](../adr/0006-content-security-policy.md). The interactive API documentation at
-`/api/v1/docs` loads Swagger UI from `cdn.jsdelivr.net` and gets a separate, looser policy on that page only. The
+`/api/v1/docs` loads Swagger UI from `cdn.jsdelivr.net` and gets a separate, looser policy on that page only; for the
+same reason that page is sent without `Cross-Origin-Embedder-Policy`, which would block the CDN assets. The
 production SPA build uses subresource integrity for its bundles, and the server does not send a `Server` header.
+`/robots.txt` disallows all crawling (`User-agent: *`, `Disallow: /`), so an instance that is reachable by accident
+is not indexed by well-behaved search engines; it is not an access control.
 
 ## Supply chain
 
@@ -234,11 +252,13 @@ production SPA build uses subresource integrity for its bundles, and the server 
 | Dependency updates | Dependabot, weekly, for uv, npm, the Docker base images and GitHub Actions |
 | Static analysis | ruff with security rules (`S`), Bandit and Semgrep in CI |
 | Container scan | Trivy on every build; critical and high findings with available fixes fail the build |
+| Dynamic scan | OWASP ZAP baseline scan against the built image on every build (since 1.1), see [Security testing](#security-testing) |
 | SBOM | CycloneDX, generated per build and attached to released images as an attestation |
 | Signed images | Released images are signed with cosign (keyless, GitHub Actions OIDC) |
+| Releases | Created by CI from the version tag, with notes from `CHANGELOG.md`, the image and cosign details and the SBOM attached (since 1.1) |
 | Minimal runtime | Slim Debian base, non-root user, no build tools, read-only root filesystem in the compose files |
 
-Once release images are published, verify a signature before deploying:
+Verify a signature before deploying a released image:
 
 ```bash
 cosign verify ghcr.io/eliasthecactus/assetra:<version> \
@@ -246,11 +266,31 @@ cosign verify ghcr.io/eliasthecactus/assetra:<version> \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
 
-## Not in 1.0
+## Security testing
+
+Every change goes through the same automated checks in CI (`.github/workflows/ci.yml`, see
+[Testing](../development/testing.md#continuous-integration)):
+
+| Check | What it covers |
+| --- | --- |
+| Static analysis | ruff security rules, Bandit and Semgrep on the backend; ESLint on the frontend |
+| Tests | Backend tests on SQLite and PostgreSQL (authentication, authorisation, scopes, CSRF, rate limits, headers, history chain), frontend unit tests, Playwright end-to-end tests |
+| Container scan | Trivy on the built image |
+| DAST | An OWASP ZAP baseline scan (passive scan after a two-minute spider) against the built image, started as in production with a read-only root filesystem and no capabilities |
+
+The ZAP rules file `.zap/rules.tsv` lists the few alerts that were reviewed and accepted, each with its reason (for
+example `style-src 'unsafe-inline'`, required by PrimeNG, see [ADR 0006](../adr/0006-content-security-policy.md)).
+Any other warning fails the build, so a new finding has to be fixed or reviewed and added with a justification. The
+HTML and JSON reports are uploaded as the `zap-report` artifact of every run.
+
+The [Threat model](threat-model.md) analyses the platform and each module with STRIDE: assets, trust boundaries,
+threats, mitigations and the residual risks you should know about.
+
+## Not in 1.x yet
 
 The specification lists more controls for later phases: WebAuthn for local accounts, LDAP, SIEM forwarding via
-syslog or webhooks, share links, extensions with capability approval, and DAST (OWASP ZAP) in CI. They are not part
-of this version. See the [Roadmap](../roadmap.md).
+syslog or webhooks, share links and extensions with capability approval. They are not part of this version. See the
+[Roadmap](../roadmap.md).
 
 ## Reporting vulnerabilities
 

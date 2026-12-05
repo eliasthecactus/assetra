@@ -13,8 +13,10 @@ import { TypesApi } from '../../api/types.api';
 import { CanDirective } from '../../core/auth/can.directive';
 import { Session } from '../../core/auth/session.service';
 import { Catalog, iconClass } from '../../core/catalog.service';
+import { ConfigStatusService } from '../../core/config-status.service';
 import { I18n, TranslatePipe } from '../../core/i18n/i18n.service';
 import { fieldLabel } from '../../schema-ui/attributes-form';
+import { ManagedBadgeComponent, ManagedWarningComponent } from '../../ui/config/managed-badge.component';
 import { RelationTypesComponent } from './relation-types.component';
 import { TypeEditorComponent } from './type-editor.component';
 import { buildTypeTree, findNode } from './type-model';
@@ -38,6 +40,8 @@ type Mode = 'view' | 'new' | 'edit';
     TranslatePipe,
     RelationTypesComponent,
     TypeEditorComponent,
+    ManagedBadgeComponent,
+    ManagedWarningComponent,
   ],
   templateUrl: './type-designer.page.html',
   styleUrl: './type-designer.page.scss',
@@ -49,6 +53,7 @@ export class TypeDesignerPage implements OnInit {
   private readonly confirm = inject(ConfirmationService);
   private readonly toast = inject(MessageService);
   private readonly session = inject(Session);
+  private readonly config = inject(ConfigStatusService);
   protected readonly catalog = inject(Catalog);
   protected readonly i18n = inject(I18n);
 
@@ -76,6 +81,8 @@ export class TypeDesignerPage implements OnInit {
   });
 
   async ngOnInit(): Promise<void> {
+    // Administrators see what assetra.yaml defines; everyone else gets a silent 403 and no badges.
+    void this.config.load();
     await this.load();
   }
 

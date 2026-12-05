@@ -7,13 +7,15 @@ import { AdminApi } from '../../api/admin.api';
 import { ModuleAdmin } from '../../api/models';
 import { Session } from '../../core/auth/session.service';
 import { Catalog } from '../../core/catalog.service';
+import { ConfigStatusService } from '../../core/config-status.service';
 import { I18n, TranslatePipe } from '../../core/i18n/i18n.service';
 import { problemMessage, problemOf } from '../../core/problem';
+import { ManagedBadgeComponent } from '../../ui/config/managed-badge.component';
 
 /** Installed modules: enable/disable with dependency checks. */
 @Component({
   selector: 'app-admin-modules-page',
-  imports: [ButtonModule, MessageModule, TagModule, TranslatePipe],
+  imports: [ButtonModule, MessageModule, TagModule, TranslatePipe, ManagedBadgeComponent],
   template: `
     <section class="page">
       <header class="page-header">
@@ -32,6 +34,7 @@ import { problemMessage, problemOf } from '../../core/problem';
             <div class="row">
               <h2 class="grow">
                 {{ m.name }} <span class="mono muted small">{{ m.id }} {{ m.version }}</span>
+                <app-managed-badge kind="modules" [key]="m.id" />
               </h2>
               <p-tag
                 [severity]="m.enabled ? 'success' : 'secondary'"
@@ -113,6 +116,7 @@ export class ModulesPage implements OnInit {
   private readonly i18n = inject(I18n);
   private readonly confirm = inject(ConfirmationService);
   private readonly toast = inject(MessageService);
+  private readonly config = inject(ConfigStatusService);
 
   protected readonly modules = signal<ModuleAdmin[]>([]);
   protected readonly loading = signal(true);
@@ -120,6 +124,7 @@ export class ModulesPage implements OnInit {
   protected readonly error = signal<string | null>(null);
 
   ngOnInit(): void {
+    void this.config.load();
     void this.load();
   }
 
@@ -137,7 +142,9 @@ export class ModulesPage implements OnInit {
   protected disable(m: ModuleAdmin): void {
     this.confirm.confirm({
       header: this.i18n.t('common.confirmTitle'),
-      message: this.i18n.t('admin.modules.disableConfirm', { name: m.name }),
+      message: this.config.isManaged('modules', m.id)
+        ? `${this.i18n.t('admin.modules.disableConfirm', { name: m.name })} ${this.i18n.t('configAsCode.message')}`
+        : this.i18n.t('admin.modules.disableConfirm', { name: m.name }),
       icon: 'pi pi-exclamation-triangle',
       acceptLabel: this.i18n.t('admin.modules.disable'),
       rejectLabel: this.i18n.t('common.cancel'),

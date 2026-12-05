@@ -134,11 +134,10 @@ def admin_ctx() -> AuthContext:
 
 @pytest.fixture(autouse=True)
 def _reset_auth_state() -> Iterator[None]:
-    """In-memory login throttles, TOTP replay guard and OIDC caches are process-wide; isolate tests."""
-    from assetra.core.auth import oidc, throttle, totp
+    """In-memory login throttles and OIDC caches are process-wide; isolate tests."""
+    from assetra.core.auth import oidc, throttle
 
     throttle.reset_all()
-    totp.replay_guard.clear()
     oidc.cache.clear()
     yield
     oidc.transport = None

@@ -1,0 +1,6 @@
+# OWASP ZAP baseline rules for CI (zap-baseline.py -c). Format: rule id, action, reason.
+# Any warning not listed here fails the build. Review this list when the scan reports something new.
+10049	IGNORE	(Hashed static assets are immutable and cached for a year on purpose; index.html and the API send no-cache/no-store)
+10055	IGNORE	(style-src 'unsafe-inline' is required by PrimeNG; scripts stay strict. See docs/adr/0006-content-security-policy.md)
+10109	IGNORE	(Informational: the UI is a single-page application)
+10110	IGNORE	(bypassSecurityTrustHtml appears in a third-party bundle, not in Assetra code; Assetra source does not use it)

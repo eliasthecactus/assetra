@@ -9,7 +9,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from assetra.core import events, history
-from assetra.core.errors import Conflict, NotFound, ValidationFailed
+from assetra.core.errors import Conflict, Forbidden, NotFound, ValidationFailed
 from assetra.core.models import Asset, AssetType, Relation, RelationType
 from assetra.core.modules import ModuleManager
 from assetra.core.rbac import AuthContext
@@ -36,9 +36,11 @@ __all__ = [
     "patch_relation_type",
     "patch_type",
     "relation_type_out",
+    "relation_type_snapshot",
     "sync_definitions",
     "type_counts",
     "type_out",
+    "type_snapshot",
 ]
 
 
@@ -281,7 +283,7 @@ def _dump_fields(fields: dict[str, FieldDef]) -> dict[str, Any]:
     return {k: f.to_json() for k, f in fields.items()}
 
 
-def _snapshot(row: AssetType) -> dict[str, Any]:
+def type_snapshot(row: AssetType) -> dict[str, Any]:
     return {
         "name": row.name,
         "description": row.description,
@@ -292,6 +294,19 @@ def _snapshot(row: AssetType) -> dict[str, Any]:
         "statuses": (row.schema or {}).get("statuses"),
         "custom_fields": row.custom_fields or {},
     }
+
+
+CONFIDENTIAL_READ = "assets.confidential:read"
+
+
+def _unprotected(prefix: str, stored: dict[str, Any], new: dict[str, FieldDef]) -> list[str]:
+    """Stored confidential fields that ``new`` removes or makes non-confidential."""
+    return [
+        f"{prefix}.{name}"
+        for name, raw in stored.items()
+        if (raw or {}).get("sensitivity") == "confidential"
+        and (name not in new or new[name].sensitivity != "confidential")
+    ]
 
 
 def check_version(current: int, expected: int) -> None:
@@ -355,7 +370,7 @@ async def create_type(
         entity_type="asset_type",
         entity_id=key,
         action="created",
-        diff=history.diff_dicts({}, _snapshot(row)),
+        diff=history.diff_dicts({}, type_snapshot(row)),
     )
     events.stage(session, events.DomainEvent("type.created", {"key": key}, ctx.principal_id, ctx.source))
     await reload_registry(session)
@@ -377,7 +392,7 @@ async def patch_type(
         raise NotFound(f"asset type {key!r} does not exist")
     check_version(row.version, expected_version)
     info = reg.get(key)
-    before = _snapshot(row)
+    before = type_snapshot(row)
     errors: list[dict[str, Any]] = []
     if row.module is not None:
         not_allowed = sorted(set(changes) - {"custom_fields"})
@@ -398,6 +413,18 @@ async def patch_type(
     if row.parent_key:
         ancestors_taken = {f.name: f.inherited_from for f in reg.effective_fields(row.parent_key)}
     below = _descendant_fields(reg, key)
+    exposed: list[str] = []
+    if "fields" in changes:
+        exposed += _unprotected("fields", (row.schema or {}).get("fields") or {}, changes["fields"])
+    if "custom_fields" in changes:
+        exposed += _unprotected("custom_fields", row.custom_fields or {}, changes["custom_fields"])
+    if exposed and not ctx.has_unscoped(CONFIDENTIAL_READ):
+        raise Forbidden(
+            "changing the sensitivity of a confidential field or removing it needs assets.confidential:read "
+            f"(it would expose the stored values): {', '.join(exposed)}",
+            missing=[CONFIDENTIAL_READ],
+            errors=[{"field": f, "message": "confidential field"} for f in exposed],
+        )
     if "fields" in changes:
         fields: dict[str, FieldDef] = changes["fields"]
         errors += _field_errors(reg, fields, {**below, **ancestors_taken}, "fields")
@@ -421,7 +448,7 @@ async def patch_type(
     for attr in ("name", "description", "icon", "is_abstract"):
         if attr in changes and changes[attr] is not None:
             setattr(row, attr, changes[attr])
-    diff = history.diff_dicts(before, _snapshot(row))
+    diff = history.diff_dicts(before, type_snapshot(row))
     if diff:
         row.version += 1
         await session.flush()
@@ -450,7 +477,7 @@ async def delete_type(session: AsyncSession, ctx: AuthContext, key: str) -> None
     used = await session.scalar(select(func.count()).select_from(Asset).where(Asset.type_key == key))
     if used:
         raise Conflict(f"type is used by {used} asset(s), including deleted ones; purge them first")
-    snapshot = _snapshot(row)
+    snapshot = type_snapshot(row)
     await session.delete(row)
     await session.flush()
     await history.record(
@@ -474,7 +501,7 @@ def _relation_type_errors(reg: TypeRegistry, values: dict[str, Any]) -> list[dic
     return errors
 
 
-def _rel_snapshot(row: RelationType) -> dict[str, Any]:
+def relation_type_snapshot(row: RelationType) -> dict[str, Any]:
     return {
         "name": row.name,
         "inverse_name": row.inverse_name,
@@ -503,7 +530,7 @@ async def create_relation_type(
         entity_type="relation_type",
         entity_id=row.key,
         action="created",
-        diff=history.diff_dicts({}, _rel_snapshot(row)),
+        diff=history.diff_dicts({}, relation_type_snapshot(row)),
     )
     events.stage(
         session, events.DomainEvent("relation_type.created", {"key": row.key}, ctx.principal_id, ctx.source)
@@ -524,11 +551,11 @@ async def patch_relation_type(
     errors = _relation_type_errors(reg, changes)
     if errors:
         raise ValidationFailed("invalid relation type", errors=errors)
-    before = _rel_snapshot(row)
+    before = relation_type_snapshot(row)
     for k, v in changes.items():
         if v is not None:
             setattr(row, k, v)
-    diff = history.diff_dicts(before, _rel_snapshot(row))
+    diff = history.diff_dicts(before, relation_type_snapshot(row))
     if diff:
         await session.flush()
         await history.record(
@@ -554,7 +581,7 @@ async def delete_relation_type(session: AsyncSession, ctx: AuthContext, key: str
     used = await session.scalar(select(func.count()).select_from(Relation).where(Relation.type_key == key))
     if used:
         raise Conflict(f"relation type is used by {used} relation(s)")
-    snapshot = _rel_snapshot(row)
+    snapshot = relation_type_snapshot(row)
     await session.delete(row)
     await session.flush()
     await history.record(

@@ -153,6 +153,36 @@ async def test_requester_cannot_approve_second_person_can(
     ]
 
 
+async def test_service_accounts_cannot_decide_change_requests(
+    app: FastAPI,
+    client: httpx.AsyncClient,
+    runtime: Runtime,
+    jewel: str,
+    people: tuple[AuthContext, AuthContext],
+) -> None:
+    """No owner is recorded for service accounts, so a requester could approve through one: refused."""
+    alice, bob = people
+    use(app, alice)
+    req = (await put(client, jewel, confidentiality=2, integrity=3, availability=2)).json()
+    bot_id = uuid7()
+    async with runtime.db.sessionmaker() as s:
+        s.add(Principal(id=bot_id, kind="service", idp="local", display_name="Bot"))
+        await s.commit()
+    bot = AuthContext(
+        principal_id=bot_id, display_name="Bot", kind="service", source="api", grants=[Grant(frozenset(ISMS))]
+    )
+    use(app, bot)
+    for verb, body in (("approve", {}), ("reject", {"comment": "no"})):
+        r = await action(client, req["id"], verb, **body)
+        assert r.status_code == 403, r.text
+        assert "human user" in r.json()["detail"] and r.json()["missing"] == []
+    assert (await protection(client, jewel))["effective"] == cia(4, 3, 2)
+    use(app, bob)
+    r = await action(client, req["id"], "approve")
+    assert r.status_code == 200, r.text
+    assert (await protection(client, jewel))["effective"] == cia(2, 3, 2)
+
+
 async def test_reject_and_withdraw(
     app: FastAPI, client: httpx.AsyncClient, jewel: str, people: tuple[AuthContext, AuthContext]
 ) -> None:
@@ -367,3 +397,24 @@ async def test_module_wildcard_grants_isms(
         f"{API}/admin/roles", json={"key": "isms_all", "name": "ISMS all", "permissions": ["isms.*"]}
     )
     assert r.status_code == 201, r.text
+
+
+async def test_service_accounts_cannot_file_change_requests(
+    app: FastAPI, client: httpx.AsyncClient, runtime: Runtime, jewel: str
+) -> None:
+    """Otherwise a person could file through a service account token and approve the request themselves."""
+    bot_id = uuid7()
+    async with runtime.db.sessionmaker() as s:
+        s.add(Principal(id=bot_id, kind="service", idp="local", display_name="Bot"))
+        await s.commit()
+    bot = AuthContext(
+        principal_id=bot_id, display_name="Bot", kind="service", source="api", grants=[Grant(frozenset(ISMS))]
+    )
+    use(app, bot)
+    r = await put(client, jewel, confidentiality=2, integrity=3, availability=2)
+    assert r.status_code == 403, r.text
+    assert "human user" in r.json()["detail"] and r.json()["missing"] == []
+    assert (await protection(client, jewel))["effective"] == cia(4, 3, 2)
+    # raising stays possible for automation
+    r = await put(client, jewel, confidentiality=4, integrity=4, availability=2)
+    assert r.status_code == 200, r.text

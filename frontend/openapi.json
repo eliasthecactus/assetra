@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Assetra",
-    "version": "1.0.1"
+    "version": "1.1.0"
   },
   "paths": {
     "/api/v1/setup/status": {
@@ -718,6 +718,36 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "cookieAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/config-status": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Admin Config Status",
+        "description": "State of ``ASSETRA_CONFIG_FILE``: last apply, its error and the objects the file declares.",
+        "operationId": "admin_config_status",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigStatus"
                 }
               }
             }
@@ -6114,6 +6144,40 @@
               }
             ],
             "title": "Problem"
+          },
+          "last_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Id"
+          },
+          "last_hash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Hash"
+          },
+          "last_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last At"
           }
         },
         "type": "object",
@@ -6941,6 +7005,145 @@
           "at"
         ],
         "title": "ChangeEvent"
+      },
+      "ConfigManaged": {
+        "properties": {
+          "settings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Settings"
+          },
+          "modules": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Modules"
+          },
+          "auth_sources": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Auth Sources"
+          },
+          "roles": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Roles"
+          },
+          "org_units": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Org Units"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Tags"
+          },
+          "types": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Types"
+          },
+          "relation_types": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Relation Types"
+          }
+        },
+        "type": "object",
+        "required": [
+          "settings",
+          "modules",
+          "auth_sources",
+          "roles",
+          "org_units",
+          "tags",
+          "types",
+          "relation_types"
+        ],
+        "title": "ConfigManaged",
+        "description": "Object keys per section that ``assetra.yaml`` declares (org units as paths, e.g. ``Finance/IT``)."
+      },
+      "ConfigStatus": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          },
+          "path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Path"
+          },
+          "sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sha256"
+          },
+          "applied_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Applied At"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "managed": {
+            "$ref": "#/components/schemas/ConfigManaged"
+          }
+        },
+        "type": "object",
+        "required": [
+          "enabled",
+          "path",
+          "sha256",
+          "applied_at",
+          "error",
+          "managed"
+        ],
+        "title": "ConfigStatus"
       },
       "CrownJewel": {
         "properties": {

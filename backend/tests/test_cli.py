@@ -188,7 +188,7 @@ def test_modules_and_audit_verify(settings: Settings, capsys: pytest.CaptureFixt
 
     code, out, _ = run_cli(["setup-token"], settings, capsys)
     code, out, _ = run_cli(["audit", "verify"], settings, capsys)
-    assert code == 0 and out.startswith("OK")
+    assert code == 0 and out.startswith("OK") and "\nhead: " in out
 
     async def tamper(s: Any) -> None:
         first = (await s.scalars(select(ChangeEvent).order_by(ChangeEvent.id).limit(1))).first()
@@ -202,7 +202,7 @@ def test_modules_and_audit_verify(settings: Settings, capsys: pytest.CaptureFixt
 
     db_call(settings, tamper)
     code, out, _ = run_cli(["audit", "verify"], settings, capsys)
-    assert code == 2 and out.startswith("FAILED at event")
+    assert code == 2 and out.startswith("FAILED at event") and "\nhead: " in out
 
 
 def test_backup_and_restore(

@@ -12,7 +12,6 @@ import base64
 import csv
 import io
 import json
-import re
 from collections.abc import AsyncIterator, Iterable
 from datetime import datetime
 from typing import Annotated, Any, Literal
@@ -22,7 +21,7 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy import ColumnElement, delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from assetra.api.deps import Session, WriteSession, get_rt, require
+from assetra.api.deps import Session, WriteSession, get_rt, require, require_any
 from assetra.api.idempotency import Idem, finish
 from assetra.api.routers.tokens import token_out
 from assetra.api.schemas.auth import (
@@ -36,6 +35,7 @@ from assetra.api.schemas.auth import (
     AuthSourceCreate,
     AuthSourcePatch,
     AuthSourceTest,
+    ConfigStatus,
     RoleAssignmentCreate,
     RoleAssignmentList,
     RoleAssignmentOut,
@@ -56,25 +56,23 @@ from assetra.api.schemas.common import ChangeEvent as ChangeEventOut
 from assetra.api.schemas.common import Page, PrincipalRef
 from assetra.api.schemas.common import Scope as ScopeIn
 from assetra.core import events, history
-from assetra.core.auth import audit, oidc, sessions, store, tokens, totp
+from assetra.core.assets.relations import audit_diffs
+from assetra.core.auth import audit, manage, oidc, sessions, store, tokens, totp
 from assetra.core.auth.reauth import require_recent_auth
 from assetra.core.db import utcnow
-from assetra.core.errors import Conflict, Forbidden, NotFound, ValidationFailed
+from assetra.core.errors import Conflict, NotFound, ValidationFailed
 from assetra.core.models import (
     ApiToken,
-    Asset,
-    AssetType,
     AuthSource,
     ChangeEvent,
     GroupMembership,
-    OrgUnit,
     Principal,
     Role,
     RoleAssignment,
     UserSession,
 )
 from assetra.core.module_admin import module_infos, set_module_enabled
-from assetra.core.rbac import CORE_PERMISSIONS, AuthContext, Scope, is_known_permission
+from assetra.core.rbac import AuthContext, Scope
 from assetra.core.runtime import Runtime
 
 router = APIRouter(prefix="/admin", tags=["admin"])
@@ -86,9 +84,14 @@ UsersAdmin = Annotated[AuthContext, Depends(require("admin.users:manage"))]
 ModulesAdmin = Annotated[AuthContext, Depends(require("admin.modules:manage"))]
 AuditReader = Annotated[AuthContext, Depends(require("audit:read"))]
 AuditExporter = Annotated[AuthContext, Depends(require("audit:export"))]
+AnyAdmin = Annotated[
+    AuthContext,
+    Depends(
+        require_any("admin.auth:manage", "admin.roles:manage", "admin.modules:manage", "admin.users:manage")
+    ),
+]
 Limit = Annotated[int, Query(ge=1, le=500)]
 
-ENTRA_ISSUER = re.compile(r"^https://login\.microsoftonline\.com/[A-Za-z0-9.-]+/v2\.0/?$")
 ADMIN_ROLE = "administrator"
 
 
@@ -115,60 +118,16 @@ def _decode_offset(cursor: str | None) -> int:
 
 
 def _catalog(rt: Runtime) -> dict[str, str]:
-    return rt.modules.all_permissions(CORE_PERMISSIONS)
+    return manage.permission_catalog(rt.modules)
 
 
 def _check_grantable(ctx: AuthContext, permissions: Iterable[str]) -> None:
-    """No privilege escalation: the caller must hold every permission they hand out."""
-    missing = sorted({p for p in permissions if not ctx.has(p)})
-    if missing:
-        raise Forbidden(
-            f"you cannot grant permissions you do not hold: {', '.join(missing)}",
-            missing=missing,
-        )
-
-
-def _validate_permissions(perms: list[str], catalog: dict[str, str], field: str = "permissions") -> list[str]:
-    """Known permission strings, ``*`` or ``<module>.*`` for a module that has permissions (``isms.*``)."""
-    cleaned = sorted({p.strip() for p in perms if p.strip()})
-    errors = [
-        {"field": field, "message": f"unknown permission {p!r}"}
-        for p in cleaned
-        if not is_known_permission(p, catalog)
-    ]
-    if errors:
-        raise ValidationFailed("unknown permissions", errors=errors)
-    return cleaned
+    manage.check_grantable(ctx, permissions)
 
 
 async def _validate_scope(db: AsyncSession, scope: ScopeIn | None, field: str = "scope") -> None:
     """Scope references must exist (types, org units, location assets); tag names are free."""
-    if scope is None:
-        return
-    errors: list[dict[str, Any]] = []
-    if scope.types:
-        known = set((await db.scalars(select(AssetType.key).where(AssetType.key.in_(scope.types)))).all())
-        errors += [
-            {"field": f"{field}.types", "message": f"unknown type {t!r}"}
-            for t in scope.types
-            if t not in known
-        ]
-    if scope.org_units:
-        known = set((await db.scalars(select(OrgUnit.id).where(OrgUnit.id.in_(scope.org_units)))).all())
-        errors += [
-            {"field": f"{field}.org_units", "message": f"unknown org unit {o!r}"}
-            for o in scope.org_units
-            if o not in known
-        ]
-    if scope.locations:
-        known = set((await db.scalars(select(Asset.id).where(Asset.id.in_(scope.locations)))).all())
-        errors += [
-            {"field": f"{field}.locations", "message": f"unknown location {loc!r}"}
-            for loc in scope.locations
-            if loc not in known
-        ]
-    if errors:
-        raise ValidationFailed("invalid scope", errors=errors)
+    await manage.validate_scope(db, scope.model_dump() if scope is not None else None, field)
 
 
 def _scope_from_model(model: Any) -> Scope | None:
@@ -244,20 +203,7 @@ async def _get_principal(db: AsyncSession, principal_id: str, kind: str | None =
 
 
 async def _active_break_glass_ids(db: AsyncSession) -> set[str]:
-    return set(
-        (
-            await db.scalars(
-                select(Principal.id).where(
-                    Principal.is_break_glass.is_(True),
-                    Principal.is_active.is_(True),
-                    Principal.idp == "local",
-                    Principal.kind == "user",
-                    Principal.password_hash.is_not(None),
-                    Principal.totp_secret_enc.is_not(None),
-                )
-            )
-        ).all()
-    )
+    return await manage.active_break_glass_ids(db)
 
 
 async def _admin_holders(db: AsyncSession) -> list[tuple[str, str]]:
@@ -286,52 +232,25 @@ async def admin_settings_get(ctx: AuthAdmin, db: Session, rt: Rt) -> dict[str, A
 async def admin_settings_update(
     body: AdminSettingsPatch, ctx: AuthAdmin, db: WriteSession, rt: Rt
 ) -> dict[str, Any]:
-    current = (await store.auth_settings(db, rt.settings)).as_dict()
-    keys = {
-        "base_url": store.BASE_URL,
-        "local_login": store.LOCAL_LOGIN,
-        "session_idle_minutes": store.SESSION_IDLE,
-        "session_absolute_hours": store.SESSION_ABSOLUTE,
-    }
-    wanted = body.model_dump(exclude_unset=True, exclude_none=True)
-    changed = {k: v for k, v in wanted.items() if current.get(k) != v}
-    if "local_login" in changed:
+    current = await store.auth_settings(db, rt.settings)
+    if body.local_login is not None and body.local_login != current.local_login:
         require_recent_auth(ctx, rt.settings)
-        if changed["local_login"] == "break_glass_only" and not await _active_break_glass_ids(db):
-            raise Conflict(
-                "mark an active local account with TOTP as break-glass before restricting local login",
-                missing=["break_glass_account"],
-            )
-    idle = changed.get("session_idle_minutes", current["session_idle_minutes"])
-    absolute = changed.get("session_absolute_hours", current["session_absolute_hours"])
-    if idle > absolute * 60:
-        raise ValidationFailed(
-            "idle timeout cannot exceed the absolute session lifetime",
-            errors=[{"field": "session_idle_minutes", "message": "longer than session_absolute_hours"}],
-        )
-    for name, value in changed.items():
-        await store.put(db, keys[name], value)
-        await history.record(
-            db,
-            ctx,
-            entity_type="setting",
-            entity_id=keys[name],
-            action="updated",
-            diff={name: {"old": current.get(name), "new": value}},
-            severity="high" if name == "local_login" else "info",
-        )
-    if changed:
-        events.stage(
-            db,
-            events.DomainEvent(
-                name="setting.updated",
-                payload={"keys": sorted(changed)},
-                actor_id=ctx.principal_id,
-                source=ctx.source,
-            ),
-        )
+    await manage.update_settings(db, ctx, rt.settings, body.model_dump(exclude_unset=True, exclude_none=True))
     await events.commit(db)
     return (await store.auth_settings(db, rt.settings)).as_dict()
+
+
+# ---------------------------------------------------------------------------
+# Configuration as code (assetra.yaml)
+# ---------------------------------------------------------------------------
+
+
+@router.get("/config-status", response_model=ConfigStatus, operation_id="admin_config_status")
+async def admin_config_status(ctx: AnyAdmin, db: Session, rt: Rt) -> dict[str, Any]:
+    """State of ``ASSETRA_CONFIG_FILE``: last apply, its error and the objects the file declares."""
+    from assetra.config_as_code import read_status, status_out
+
+    return status_out(rt.settings, await read_status(db) if rt.settings.config_file else None)
 
 
 # ---------------------------------------------------------------------------
@@ -359,77 +278,8 @@ def _source_out(src: AuthSource, base_url: str) -> dict[str, Any]:
     }
 
 
-def _source_snapshot(src: AuthSource) -> dict[str, Any]:
-    """Audit view of a source: configuration without the secret."""
-    return {
-        "name": src.name,
-        "preset": src.preset,
-        "enabled": src.enabled,
-        "config": dict(src.config or {}),
-        "has_client_secret": bool(src.secret_enc),
-        "role_mapping": list(src.role_mapping or []),
-        "jit_provisioning": src.jit_provisioning,
-    }
-
-
-async def _validate_source(db: AsyncSession, preset: str, issuer: str, role_mapping: list[Any]) -> None:
-    errors: list[dict[str, Any]] = []
-    if preset == "entra" and not ENTRA_ISSUER.match(issuer):
-        errors.append(
-            {
-                "field": "issuer",
-                "message": "Entra ID issuer is https://login.microsoftonline.com/<tenant>/v2.0",
-            }
-        )
-    keys = {r.role_key for r in role_mapping}
-    if keys:
-        known = set((await db.scalars(select(Role.key).where(Role.key.in_(keys)))).all())
-        errors += [
-            {"field": f"role_mapping.{i}.role_key", "message": f"unknown role {r.role_key!r}"}
-            for i, r in enumerate(role_mapping)
-            if r.role_key not in known
-        ]
-    for i, r in enumerate(role_mapping):
-        try:
-            await _validate_scope(db, r.scope, field=f"role_mapping.{i}.scope")
-        except ValidationFailed as exc:
-            errors += exc.errors or []
-    if errors:
-        raise ValidationFailed("invalid auth source", errors=errors)
-
-
-async def _check_mapping_grantable(db: AsyncSession, ctx: AuthContext, role_mapping: list[Any]) -> None:
-    keys = {r.role_key for r in role_mapping}
-    if not keys:
-        return
-    roles = (await db.scalars(select(Role).where(Role.key.in_(keys)))).all()
-    _check_grantable(ctx, [p for role in roles for p in role.permissions or []])
-
-
-def _mapping_json(role_mapping: list[Any]) -> list[dict[str, Any]]:
-    out = []
-    for r in role_mapping:
-        scope = _scope_from_model(r.scope)
-        out.append(
-            {
-                "claim": r.claim,
-                "value": r.value,
-                "role_key": r.role_key,
-                "scope": scope.to_json() if scope else None,
-            }
-        )
-    return out
-
-
-async def _get_source(db: AsyncSession, source_id: str) -> AuthSource:
-    src = await db.get(AuthSource, source_id)
-    if src is None:
-        raise NotFound(f"auth source {source_id!r} not found")
-    return src
-
-
-async def _end_source_sessions(db: AsyncSession, source_id: str) -> None:
-    await db.execute(delete(UserSession).where(UserSession.auth_source == source_id))
+def _mapping_dicts(role_mapping: list[Any]) -> list[dict[str, Any]]:
+    return [r.model_dump() for r in role_mapping]
 
 
 @router.get("/auth-sources", response_model=AuthSourceAdminList, operation_id="admin_auth_sources_list")
@@ -448,40 +298,8 @@ async def admin_auth_sources_create(
     require_recent_auth(ctx, rt.settings)
     if idem and (replay := await idem.replay(db)):
         return replay
-    if await db.get(AuthSource, body.id) is not None:
-        raise Conflict(f"auth source {body.id!r} exists")
-    await _validate_source(db, body.preset, body.issuer, body.role_mapping)
-    await _check_mapping_grantable(db, ctx, body.role_mapping)
-    preset = oidc.PRESETS[body.preset]
-    src = AuthSource(
-        id=body.id,
-        kind=body.kind,
-        name=body.name,
-        preset=body.preset,
-        enabled=body.enabled,
-        config={
-            "issuer": body.issuer.rstrip("/") if body.preset != "entra" else body.issuer,
-            "client_id": body.client_id,
-            "scopes": body.scopes or list(preset["scopes"]),
-            "groups_claim": body.groups_claim or preset["groups_claim"],
-        },
-        secret_enc=oidc.encrypt_client_secret(rt.settings, body.id, body.client_secret)
-        if body.client_secret
-        else None,
-        role_mapping=_mapping_json(body.role_mapping),
-        jit_provisioning=body.jit_provisioning,
-    )
-    db.add(src)
-    await db.flush()
-    await audit.record(
-        db,
-        ctx,
-        "created",
-        entity_type="auth_source",
-        subject_id=src.id,
-        diff=_source_snapshot(src),
-        severity="high",
-    )
+    values = {**body.model_dump(), "role_mapping": _mapping_dicts(body.role_mapping)}
+    src = await manage.create_auth_source(db, ctx, rt.settings, values)
 
     out = AuthSourceAdmin(**_source_out(src, await store.base_url(db, rt.settings))).model_dump(mode="json")
     return await finish(db, idem, out, status=201)
@@ -491,7 +309,7 @@ async def admin_auth_sources_create(
     "/auth-sources/{source_id}", response_model=AuthSourceAdmin, operation_id="admin_auth_sources_get"
 )
 async def admin_auth_sources_get(source_id: str, ctx: AuthAdmin, db: Session, rt: Rt) -> dict[str, Any]:
-    return _source_out(await _get_source(db, source_id), await store.base_url(db, rt.settings))
+    return _source_out(await manage.get_source(db, source_id), await store.base_url(db, rt.settings))
 
 
 @router.patch(
@@ -501,45 +319,11 @@ async def admin_auth_sources_update(
     source_id: str, body: AuthSourcePatch, ctx: AuthAdmin, db: WriteSession, rt: Rt
 ) -> dict[str, Any]:
     require_recent_auth(ctx, rt.settings)
-    src = await _get_source(db, source_id)
-    before = _source_snapshot(src)
+    src = await manage.get_source(db, source_id)
     data = body.model_dump(exclude_unset=True)
-    cfg = dict(src.config or {})
-    preset = data.get("preset") or src.preset
-    issuer = data.get("issuer") or cfg.get("issuer", "")
-    mapping = body.role_mapping if body.role_mapping is not None else None
-    await _validate_source(db, preset, issuer, mapping or [])
-    if mapping is not None:
-        await _check_mapping_grantable(db, ctx, mapping)
-        src.role_mapping = _mapping_json(mapping)
-    for name in ("name", "enabled", "jit_provisioning"):
-        if data.get(name) is not None:
-            setattr(src, name, data[name])
-    if data.get("preset") is not None:
-        src.preset = data["preset"]
-    if data.get("issuer") is not None:
-        cfg["issuer"] = issuer.rstrip("/") if preset != "entra" else issuer
-    if data.get("client_id") is not None:
-        cfg["client_id"] = data["client_id"]
-    if data.get("scopes") is not None:
-        cfg["scopes"] = [s for s in data["scopes"] if s] or list(oidc.PRESETS[preset]["scopes"])
-    if data.get("groups_claim") is not None:
-        cfg["groups_claim"] = data["groups_claim"] or oidc.PRESETS[preset]["groups_claim"]
-    src.config = cfg
-    if "client_secret" in data and data["client_secret"] is not None:
-        secret = data["client_secret"]
-        src.secret_enc = oidc.encrypt_client_secret(rt.settings, src.id, secret) if secret else None
-    after = _source_snapshot(src)
-    diff = history.diff_dicts(before, after)
-    if data.get("client_secret"):
-        diff["client_secret"] = {"old": "***", "new": "*** (changed)"}
-    if diff:
-        if before["enabled"] and not src.enabled:
-            await _end_source_sessions(db, src.id)
-        oidc.cache.clear()
-        await audit.record(
-            db, ctx, "updated", entity_type="auth_source", subject_id=src.id, diff=diff, severity="high"
-        )
+    if body.role_mapping is not None:
+        data["role_mapping"] = _mapping_dicts(body.role_mapping)
+    if await manage.update_auth_source(db, ctx, rt.settings, src, data):
         await events.commit(db)
     return _source_out(src, await store.base_url(db, rt.settings))
 
@@ -552,9 +336,9 @@ async def admin_auth_sources_update(
 )
 async def admin_auth_sources_delete(source_id: str, ctx: AuthAdmin, db: WriteSession, rt: Rt) -> Response:
     require_recent_auth(ctx, rt.settings)
-    src = await _get_source(db, source_id)
-    snapshot = _source_snapshot(src)
-    await _end_source_sessions(db, src.id)
+    src = await manage.get_source(db, source_id)
+    snapshot = manage.source_snapshot(src)
+    await manage.end_source_sessions(db, src.id)
     await db.execute(delete(RoleAssignment).where(RoleAssignment.source == f"idp:{src.id}"))
     await db.delete(src)
     oidc.cache.clear()
@@ -569,7 +353,7 @@ async def admin_auth_sources_delete(source_id: str, ctx: AuthAdmin, db: WriteSes
     "/auth-sources/{source_id}/test", response_model=AuthSourceTest, operation_id="admin_auth_sources_test"
 )
 async def admin_auth_sources_test(source_id: str, ctx: AuthAdmin, db: Session, rt: Rt) -> dict[str, Any]:
-    return await oidc.check_source(await _get_source(db, source_id), rt.settings)
+    return await oidc.check_source(await manage.get_source(db, source_id), rt.settings)
 
 
 # ---------------------------------------------------------------------------
@@ -577,23 +361,8 @@ async def admin_auth_sources_test(source_id: str, ctx: AuthAdmin, db: Session, r
 # ---------------------------------------------------------------------------
 
 
-def _role_out(role: Role) -> dict[str, Any]:
-    return {
-        "key": role.key,
-        "name": role.name,
-        "description": role.description,
-        "permissions": list(role.permissions or []),
-        "builtin": role.builtin,
-    }
-
-
-async def _custom_role(db: AsyncSession, key: str) -> Role:
-    role = await db.get(Role, key)
-    if role is None:
-        raise NotFound(f"role {key!r} not found")
-    if role.builtin:
-        raise Conflict(f"built-in role {key!r} is read-only; create a custom role instead")
-    return role
+_role_out = manage.role_out
+_custom_role = manage.get_custom_role
 
 
 @router.get("/roles", response_model=RoleList, operation_id="admin_roles_list")
@@ -604,17 +373,17 @@ async def admin_roles_list(ctx: RolesAdmin, db: Session) -> dict[str, Any]:
 
 @router.post("/roles", response_model=RoleOut, status_code=201, operation_id="admin_roles_create")
 async def admin_roles_create(body: RoleCreate, ctx: RolesAdmin, db: WriteSession, rt: Rt, idem: Idem) -> Any:
+    require_recent_auth(ctx, rt.settings)
     if idem and (replay := await idem.replay(db)):
         return replay
-    if await db.get(Role, body.key) is not None:
-        raise Conflict(f"role {body.key!r} exists")
-    perms = _validate_permissions(body.permissions, _catalog(rt))
-    _check_grantable(ctx, perms)
-    role = Role(key=body.key, name=body.name, description=body.description, permissions=perms, builtin=False)
-    db.add(role)
-    await db.flush()
-    await audit.record(
-        db, ctx, "created", entity_type="role", subject_id=role.key, diff=_role_out(role), severity="high"
+    role = await manage.create_role(
+        db,
+        ctx,
+        _catalog(rt),
+        key=body.key,
+        name=body.name,
+        description=body.description,
+        permissions=body.permissions,
     )
 
     return await finish(db, idem, RoleOut(**_role_out(role)).model_dump(mode="json"), status=201)
@@ -626,18 +395,7 @@ async def admin_roles_update(
 ) -> dict[str, Any]:
     require_recent_auth(ctx, rt.settings)
     role = await _custom_role(db, key)
-    before = _role_out(role)
-    if body.name is not None:
-        role.name = body.name
-    if body.description is not None:
-        role.description = body.description
-    if body.permissions is not None:
-        perms = _validate_permissions(body.permissions, _catalog(rt))
-        _check_grantable(ctx, set(perms) - set(role.permissions or []))
-        role.permissions = perms
-    diff = history.diff_dicts(before, _role_out(role))
-    if diff:
-        await audit.record(db, ctx, "updated", entity_type="role", subject_id=key, diff=diff, severity="high")
+    if await manage.update_role(db, ctx, _catalog(rt), role, body.model_dump(exclude_unset=True)):
         await events.commit(db)
     return _role_out(role)
 
@@ -925,8 +683,9 @@ async def admin_service_accounts_list(ctx: UsersAdmin, db: Session) -> dict[str,
     operation_id="admin_service_accounts_create",
 )
 async def admin_service_accounts_create(
-    body: ServiceAccountCreate, ctx: UsersAdmin, db: WriteSession, idem: Idem
+    body: ServiceAccountCreate, ctx: UsersAdmin, db: WriteSession, rt: Rt, idem: Idem
 ) -> Any:
+    require_recent_auth(ctx, rt.settings)
     if idem and (replay := await idem.replay(db)):
         return replay
     p = Principal(kind="service", idp="local", display_name=body.display_name.strip())
@@ -963,6 +722,7 @@ async def admin_service_tokens_list(principal_id: str, ctx: UsersAdmin, db: Sess
 async def admin_service_tokens_create(
     principal_id: str, body: TokenCreate, ctx: UsersAdmin, db: WriteSession, rt: Rt
 ) -> dict[str, Any]:
+    require_recent_auth(ctx, rt.settings)
     p = await _get_principal(db, principal_id, "service")
     scopes = tokens.validate_scopes(body.scopes, _catalog(rt))
     _check_grantable(ctx, scopes)
@@ -1128,7 +888,12 @@ async def admin_audit_list(
     nxt = None
     if len(rows) > limit:
         nxt = base64.urlsafe_b64encode(f"id:{items[-1].id}".encode()).decode().rstrip("=")
-    return {"items": [ChangeEventOut.from_row(ev) for ev in items], "next_cursor": nxt, "total": total}
+    diffs = await audit_diffs(db, ctx, items)
+    return {
+        "items": [ChangeEventOut.from_row(ev, diff) for ev, diff in zip(items, diffs, strict=True)],
+        "next_cursor": nxt,
+        "total": total,
+    }
 
 
 @router.get("/audit/verify", response_model=AuditVerify, operation_id="admin_audit_verify")
@@ -1139,6 +904,9 @@ async def admin_audit_verify(ctx: AuditExporter, db: Session) -> dict[str, Any]:
         "checked": result.checked,
         "first_bad_id": result.first_bad_id,
         "problem": result.problem,
+        "last_id": result.last_id,
+        "last_hash": result.last_hash,
+        "last_at": result.last_at,
     }
 
 
@@ -1168,7 +936,7 @@ def csv_safe(value: Any) -> str:
     return "'" + text if text.startswith(_FORMULA_PREFIXES) else text
 
 
-def audit_row(ev: ChangeEvent) -> dict[str, Any]:
+def audit_row(ev: ChangeEvent, diff: dict[str, Any] | None = None) -> dict[str, Any]:
     return {
         "id": ev.id,
         "at": ev.at.isoformat().replace("+00:00", "Z"),
@@ -1181,7 +949,7 @@ def audit_row(ev: ChangeEvent) -> dict[str, Any]:
         "action": ev.action,
         "severity": ev.severity,
         "reason": ev.reason,
-        "diff": ev.diff or {},
+        "diff": (ev.diff or {}) if diff is None else diff,
         "token_id": ev.token_id,
         "prev_hash": ev.prev_hash,
         "hash": ev.hash,
@@ -1189,9 +957,16 @@ def audit_row(ev: ChangeEvent) -> dict[str, Any]:
 
 
 async def stream_audit(
-    db: AsyncSession, fmt: Literal["json", "csv"], conds: list[ColumnElement[bool]], batch: int = 1000
+    db: AsyncSession,
+    ctx: AuthContext,
+    fmt: Literal["json", "csv"],
+    conds: list[ColumnElement[bool]],
+    batch: int = 1000,
 ) -> AsyncIterator[str]:
-    """Audit events oldest first as a JSON array or CSV, read in batches (constant memory)."""
+    """Audit events oldest first as a JSON array or CSV, read in batches (constant memory).
+
+    Confidential attribute values are redacted for ``ctx`` as in the asset history (``audit_diffs``).
+    """
     if fmt == "csv":
         buf = io.StringIO()
         writer = csv.writer(buf)
@@ -1213,19 +988,20 @@ async def stream_audit(
         if not rows:
             break
         last_id = rows[-1].id
+        diffs = await audit_diffs(db, ctx, rows)
         if fmt == "csv":
             buf = io.StringIO()
             writer = csv.writer(buf)
-            for ev in rows:
-                row = audit_row(ev)
+            for ev, diff in zip(rows, diffs, strict=True):
+                row = audit_row(ev, diff)
                 row["diff"] = json.dumps(row["diff"], sort_keys=True, ensure_ascii=False, default=str)
                 writer.writerow([csv_safe(row[c]) for c in AUDIT_CSV_COLUMNS])
             yield buf.getvalue()
         else:
             parts = []
-            for ev in rows:
+            for ev, diff in zip(rows, diffs, strict=True):
                 parts.append(
-                    ("" if first else ",") + json.dumps(audit_row(ev), ensure_ascii=False, default=str)
+                    ("" if first else ",") + json.dumps(audit_row(ev, diff), ensure_ascii=False, default=str)
                 )
                 first = False
             yield "".join(parts)
@@ -1263,7 +1039,7 @@ async def admin_audit_export(
 
     async def body() -> AsyncIterator[str]:
         async with rt.db.sessionmaker() as read:
-            async for chunk in stream_audit(read, format, conds):
+            async for chunk in stream_audit(read, ctx, format, conds):
                 yield chunk
 
     stamp = utcnow().strftime("%Y%m%dT%H%M%SZ")

@@ -253,3 +253,34 @@ async def test_org_unit_admin_requires_org_write(
     assert len((await api.get(f"{API}/org-units")).json()["items"]) == 1
     assert (await api.post(f"{API}/org-units", json={"name": "x"})).status_code == 403
     assert (await api.post(f"{API}/tags", json={"name": "x"})).status_code == 403
+
+
+async def test_exposing_confidential_fields_needs_confidential_read(
+    api: httpx.AsyncClient, app: FastAPI, runtime: Runtime
+) -> None:
+    machine = (await api.get(f"{API}/types/machine")).json()
+    fields = machine["fields"]
+    assert fields["admin_note"]["sensitivity"] == "confidential"
+    designer = await make_principal(runtime, "Designer")
+    use(app, user_ctx(designer, {"types:read", "types:write"}))
+    downgraded = {**fields, "admin_note": {**fields["admin_note"], "sensitivity": "internal"}}
+    removed = {k: v for k, v in fields.items() if k != "admin_note"}
+    for body in (downgraded, removed):
+        r = await api.patch(
+            f"{API}/types/machine", json={"fields": body}, headers={"If-Match": f'"{machine["version"]}"'}
+        )
+        assert r.status_code == 403, r.text
+        assert r.json()["missing"] == ["assets.confidential:read"]
+        assert r.json()["errors"] == [{"field": "fields.admin_note", "message": "confidential field"}]
+    # other changes that keep confidential fields confidential stay possible
+    added = {**fields, "rack": {"type": "string"}}
+    r = await api.patch(
+        f"{API}/types/machine", json={"fields": added}, headers={"If-Match": f'"{machine["version"]}"'}
+    )
+    assert r.status_code == 200, r.text
+    use(app, user_ctx(designer, {"types:read", "types:write", "assets.confidential:read"}))
+    r = await api.patch(
+        f"{API}/types/machine", json={"fields": removed}, headers={"If-Match": f'"{r.json()["version"]}"'}
+    )
+    assert r.status_code == 200, r.text
+    assert "admin_note" not in r.json()["fields"]

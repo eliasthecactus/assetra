@@ -365,6 +365,32 @@ class AuditVerify(BaseModel):
     checked: int
     first_bad_id: int | None
     problem: str | None
+    # Head of the verified chain: compare with a copy kept outside the database to detect tail truncation.
+    last_id: int | None = None
+    last_hash: str | None = None
+    last_at: UtcDatetime | None = None
+
+
+class ConfigManaged(BaseModel):
+    """Object keys per section that ``assetra.yaml`` declares (org units as paths, e.g. ``Finance/IT``)."""
+
+    settings: list[str]
+    modules: list[str]
+    auth_sources: list[str]
+    roles: list[str]
+    org_units: list[str]
+    tags: list[str]
+    types: list[str]
+    relation_types: list[str]
+
+
+class ConfigStatus(BaseModel):
+    enabled: bool
+    path: str | None
+    sha256: str | None
+    applied_at: UtcDatetime | None
+    error: str | None
+    managed: ConfigManaged
 
 
 def scope_or_none(data: dict[str, Any] | None) -> Scope | None:

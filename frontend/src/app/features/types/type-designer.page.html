@@ -42,6 +42,7 @@
                   @if (!node.data.module) {
                     <span class="badge">{{ 'types.custom' | t }}</span>
                   }
+                  <app-managed-badge kind="types" [key]="node.data.key" />
                   @if (!node.data.enabled) {
                     <span class="sr-only">({{ 'types.moduleDisabled' | t }})</span>
                   }
@@ -63,7 +64,10 @@
               }
               @case ('edit') {
                 @if (selected(); as t) {
-                  <app-type-editor [type]="t" [types]="types()" (saved)="onSaved($event)" (cancelled)="closeEditor()" />
+                  <div class="stack">
+                    <app-managed-warning kind="types" [key]="t.key" />
+                    <app-type-editor [type]="t" [types]="types()" (saved)="onSaved($event)" (cancelled)="closeEditor()" />
+                  </div>
                 }
               }
               @default {
@@ -82,6 +86,7 @@
                         @if (!t.enabled) {
                           <p-tag [value]="'types.moduleDisabled' | t" severity="warn" />
                         }
+                        <app-managed-badge kind="types" [key]="t.key" />
                       </div>
                       <div class="actions">
                         <a

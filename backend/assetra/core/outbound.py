@@ -4,7 +4,10 @@ Identity providers commonly live on internal networks, so private and loopback a
 Blocked are link-local ranges (incl. the cloud metadata address 169.254.169.254 and its IPv6
 counterparts), well-known metadata host names, multicast, unspecified and reserved addresses. Every
 address a host name resolves to must pass, so a name cannot smuggle a metadata address next to a
-legitimate one. The check runs right before each request.
+legitimate one. The check runs right before each request (``check_url``, for a clear error), and again
+inside the connection itself: ``guarded_transport`` connects only to the addresses that passed, so a host
+name that resolves differently the second time (DNS rebinding) cannot redirect the request. TLS still
+uses the original host name for SNI and certificate verification, and the Host header is unchanged.
 """
 
 from __future__ import annotations
@@ -12,7 +15,12 @@ from __future__ import annotations
 import asyncio
 import ipaddress
 import socket
+from collections.abc import Iterable
+from typing import Any
 from urllib.parse import urlsplit
+
+import httpcore
+import httpx
 
 IPAddress = ipaddress.IPv4Address | ipaddress.IPv6Address
 
@@ -72,15 +80,23 @@ async def check_url(url: str) -> None:
         raise BlockedDestination(f"{host} is a cloud metadata host")
     if parts.username or parts.password:
         raise BlockedDestination("credentials in URLs are not allowed")
+    await vetted_addresses(host, parts.port or (443 if parts.scheme == "https" else 80))
+
+
+async def vetted_addresses(host: str, port: int) -> list[str]:
+    """Addresses of ``host`` (an IP literal or a name); ``BlockedDestination`` if any is not allowed."""
+    host = host.strip("[]").rstrip(".").lower()
+    if host in BLOCKED_HOSTNAMES:
+        raise BlockedDestination(f"{host} is a cloud metadata host")
     try:
-        literal: IPAddress | None = ipaddress.ip_address(host)
+        literal: IPAddress | None = ipaddress.ip_address(host.split("%", 1)[0])
     except ValueError:
         literal = None
     if literal is not None:
-        addresses = [str(literal)]
+        addresses = [host]
     else:
         try:
-            addresses = await resolve(host, parts.port or (443 if parts.scheme == "https" else 80))
+            addresses = await resolve(host, port)
         except OSError as exc:
             raise BlockedDestination(f"cannot resolve {host}: {exc}") from exc
         if not addresses:
@@ -89,3 +105,58 @@ async def check_url(url: str) -> None:
         reason = address_blocked(ipaddress.ip_address(raw.split("%", 1)[0]))
         if reason:
             raise BlockedDestination(f"{host} resolves to {raw} ({reason})")
+    return addresses
+
+
+class GuardedNetworkBackend(httpcore.AsyncNetworkBackend):
+    """Network backend that resolves the host itself and connects only to vetted addresses."""
+
+    def __init__(self, inner: httpcore.AsyncNetworkBackend | None = None) -> None:
+        self._inner = inner or httpcore.AnyIOBackend()
+
+    async def connect_tcp(
+        self,
+        host: str,
+        port: int,
+        timeout: float | None = None,  # noqa: ASYNC109 (httpcore's interface)
+        local_address: str | None = None,
+        socket_options: Iterable[Any] | None = None,
+    ) -> httpcore.AsyncNetworkStream:
+        try:
+            addresses = await vetted_addresses(host, port)
+        except BlockedDestination as exc:
+            raise httpcore.ConnectError(f"refusing to connect: {exc}") from exc
+        error: Exception | None = None
+        for address in addresses:
+            try:
+                return await self._inner.connect_tcp(
+                    address, port, timeout=timeout, local_address=local_address, socket_options=socket_options
+                )
+            except (httpcore.ConnectError, httpcore.ConnectTimeout) as exc:
+                error = exc
+        raise error or httpcore.ConnectError(f"cannot connect to {host}")
+
+    async def connect_unix_socket(
+        self,
+        path: str,
+        timeout: float | None = None,  # noqa: ASYNC109 (httpcore's interface)
+        socket_options: Iterable[Any] | None = None,
+    ) -> httpcore.AsyncNetworkStream:
+        raise httpcore.ConnectError("unix sockets are not allowed for outbound calls")
+
+    async def sleep(self, seconds: float) -> None:
+        await self._inner.sleep(seconds)
+
+
+def guarded_transport() -> httpx.AsyncHTTPTransport:
+    """httpx transport whose connections go only to addresses that pass the SSRF check."""
+    transport = httpx.AsyncHTTPTransport()
+    # httpx has no network_backend option; replace its connection pool by one using the guarded backend.
+    transport._pool = httpcore.AsyncConnectionPool(
+        ssl_context=httpx.create_ssl_context(),
+        network_backend=GuardedNetworkBackend(),
+        max_connections=100,
+        max_keepalive_connections=20,
+        keepalive_expiry=5.0,
+    )
+    return transport

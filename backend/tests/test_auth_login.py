@@ -25,6 +25,7 @@ from pydantic import SecretStr
 
 from assetra.api.app import create_app
 from assetra.config import Settings
+from assetra.core.models import Principal
 from assetra.core.runtime import Runtime
 
 
@@ -212,3 +213,26 @@ async def test_cookies_secure_and_hsts_on_https(https_app: FastAPI) -> None:
         for cookie in r.headers.get_list("set-cookie"):
             assert "Secure" in cookie
         assert r.headers["Strict-Transport-Security"].startswith("max-age=")
+
+
+async def test_totp_codes_are_single_use_across_workers(
+    app: FastAPI, runtime: Runtime, settings: Settings
+) -> None:
+    user = await make_local_user(runtime, "tom", roles=["viewer"])
+    older = code(user.secret)
+    current = code(user.secret)
+    body = {"username": "tom", "password": USER_PASSWORD, "code": current}
+    async with new_client(app) as c:
+        assert (await c.post("/api/v1/auth/login", json=body)).status_code == 200
+    # a second worker (or a restarted process) sees the used step in the database
+    other = create_app(settings)
+    async with other.router.lifespan_context(other), new_client(other) as c:
+        assert (await c.post("/api/v1/auth/login", json=body)).status_code == 401
+        r = await c.post("/api/v1/auth/login", json={**body, "code": older})
+        assert r.status_code == 401  # an older step is not accepted after a newer one either
+        assert (await login(c, user)).status_code == 200
+    async with runtime.db.sessionmaker() as s:
+        row = await s.get(Principal, user.id)
+        assert row is not None and row.totp_last_step is not None
+    reasons = [e.diff["reason"] for e in await events_of(runtime, action="login_failed")]
+    assert reasons == ["code_reused", "code_reused"]

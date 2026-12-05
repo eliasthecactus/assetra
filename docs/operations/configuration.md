@@ -3,29 +3,33 @@
 Assetra keeps its configuration in two places. A small set of environment variables configures the process: where
 the database is, the secret key, the public URL, trusted proxies, logging and a few defaults. Everything that
 administrators change at runtime (auth sources, roles, users, modules, organisation, types and the session policy)
-lives in the database and is managed through the setup wizard, the admin UI or the API. This page explains the
-split, the precedence rules and how to handle the secret key.
+lives in the database and is managed through the setup wizard, the admin UI or the API. Since 1.1.0, much of the
+database configuration can also be declared in an optional `assetra.yaml` that is applied at every start
+([configuration as code](../admin/configuration-as-code.md)). This page explains the split, the precedence rules
+and how to handle the secret key.
 
 ## Where a setting lives
 
-| Setting | Environment | Database (admin UI) |
-| --- | --- | --- |
-| Database connection, password | `DATABASE_URL`, `DATABASE_PASSWORD(_FILE)` | |
-| Secret key | `ASSETRA_SECRET_KEY(_FILE)` or generated file | |
-| Data and static directories | `ASSETRA_DATA_DIR`, `ASSETRA_STATIC_DIR` | |
-| Trusted proxies | `ASSETRA_TRUSTED_PROXIES` | |
-| Logging, metrics | `ASSETRA_LOG_LEVEL`, `ASSETRA_LOG_JSON`, `ASSETRA_METRICS` | |
-| Migrations on start | `ASSETRA_MIGRATE_ON_START` | |
-| Re-authentication window | `ASSETRA_REAUTH_WINDOW_MINUTES` | |
-| Import size limit | `ASSETRA_MAX_IMPORT_BYTES` | |
-| Base URL | `ASSETRA_BASE_URL` (default, cookies, HSTS) | **Settings** (overrides for OIDC redirect URI and setup link) |
-| Session idle timeout, absolute lifetime | `ASSETRA_SESSION_IDLE_MINUTES`, `ASSETRA_SESSION_ABSOLUTE_HOURS` (defaults) | **Settings** (overrides once saved) |
-| Local login policy (`all` / `break_glass_only`) | | **Settings** |
-| Auth sources (OIDC), role mapping | | **Auth sources** |
-| Roles, role assignments, users, service accounts | | **Roles**, **Users**, **Service accounts** |
-| Modules | | **Modules** (or `assetra modules`) |
-| Org units, tags | | **Organisation** |
-| Asset and relation types | | Type designer |
+| Setting | Environment | Database (admin UI) | `assetra.yaml` |
+| --- | --- | --- | --- |
+| Database connection, password | `DATABASE_URL`, `DATABASE_PASSWORD(_FILE)` | | |
+| Secret key | `ASSETRA_SECRET_KEY(_FILE)` or generated file | | |
+| Data and static directories | `ASSETRA_DATA_DIR`, `ASSETRA_STATIC_DIR` | | |
+| Trusted proxies | `ASSETRA_TRUSTED_PROXIES` | | |
+| Logging, metrics | `ASSETRA_LOG_LEVEL`, `ASSETRA_LOG_JSON`, `ASSETRA_METRICS` | | |
+| Migrations on start | `ASSETRA_MIGRATE_ON_START` | | |
+| Configuration as code | `ASSETRA_CONFIG_FILE`, `ASSETRA_CONFIG_STRICT` | | |
+| Re-authentication window | `ASSETRA_REAUTH_WINDOW_MINUTES` | | |
+| Import size limit | `ASSETRA_MAX_IMPORT_BYTES` | | |
+| Base URL | `ASSETRA_BASE_URL` (default, cookies, HSTS) | **Settings** (overrides for OIDC redirect URI and setup link) | `settings.base_url` |
+| Session idle timeout, absolute lifetime | `ASSETRA_SESSION_IDLE_MINUTES`, `ASSETRA_SESSION_ABSOLUTE_HOURS` (defaults) | **Settings** (overrides once saved) | `settings.session_idle_minutes`, `settings.session_absolute_hours` |
+| Local login policy (`all` / `break_glass_only`) | | **Settings** | `settings.local_login` |
+| Auth sources (OIDC), role mapping | | **Auth sources** | `auth_sources` |
+| Custom roles | | **Roles** | `roles` |
+| Role assignments, users, service accounts | | **Users**, **Service accounts** | |
+| Modules | | **Modules** (or `assetra modules`) | `modules` |
+| Org units, tags | | **Organisation** | `org_units`, `tags` |
+| Custom asset and relation types, custom fields of module types | | Type designer | `types`, `relation_types` |
 
 The full list with defaults is in [Environment variables](../reference/environment.md).
 
@@ -35,10 +39,12 @@ The full list with defaults is in [Environment variables](../reference/environme
     Settings** (the setup wizard always saves the base URL). The `Secure` cookie flag and HSTS are always derived
     from `ASSETRA_BASE_URL`, so keep it in line with the value in the database.
 
-!!! note "Not in 1.0"
-    The specification mentions an optional `assetra.yaml` for configuration as code. It does not exist in 1.0;
-    automate configuration through the REST API with a service account token instead (see the
-    [API](../api/index.md)).
+!!! note "assetra.yaml and the admin UI"
+    When `ASSETRA_CONFIG_FILE` is set, the file is applied at every start after the migrations, and whatever it
+    lists wins over changes made in the admin UI since the last start. Values the file does not list stay as they
+    are in the database. The admin UI marks managed objects with **Managed by assetra.yaml**. See
+    [Configuration as code](../admin/configuration-as-code.md). To automate everything else (users, role
+    assignments, assets), use the REST API with a service account token (see the [API](../api/index.md)).
 
 ## Setting environment variables
 

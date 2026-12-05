@@ -10,7 +10,7 @@ import { DirectoryApi } from '../../api/directory.api';
 import { AssetType, TagInfo } from '../../api/models';
 import { TypesApi } from '../../api/types.api';
 import { I18n } from '../../core/i18n/i18n.service';
-import { OrganisationPage } from './organisation.page';
+import { orgUnitPath, OrganisationPage } from './organisation.page';
 
 function type(key: string, name: string): AssetType {
   return {
@@ -113,5 +113,23 @@ describe('OrganisationPage tag scope', () => {
     expect(page.scopeOptions()[0]).toEqual({ value: 'gone_type', label: 'gone_type' });
     await page.saveTag();
     expect(updateTag).toHaveBeenCalledWith('t2', { name: 'legacy', colour: '#123456', scope: 'gone_type' });
+  });
+});
+
+describe('orgUnitPath', () => {
+  const units = [
+    { id: 'a', name: 'IT', kind: 'department', parent_id: null },
+    { id: 'b', name: 'Infra  structure', kind: 'team', parent_id: 'a' },
+    { id: 'c', name: 'Loop', kind: 'team', parent_id: 'd' },
+    { id: 'd', name: 'Back', kind: 'team', parent_id: 'c' },
+  ];
+
+  it('joins the names from the root with "/" like assetra.yaml', () => {
+    expect(orgUnitPath(units[0], units)).toBe('IT');
+    expect(orgUnitPath(units[1], units)).toBe('IT/Infra structure');
+  });
+
+  it('stops at cycles', () => {
+    expect(orgUnitPath(units[2], units)).toBe('Back/Loop');
   });
 });

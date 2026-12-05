@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass
 from datetime import timedelta
 from typing import Any
@@ -19,10 +20,15 @@ ADMIN_PASSWORD = "correct horse battery staple"
 USER_PASSWORD = "another long passphrase"
 
 
+_clock = [time.time()]
+
+
 def code(secret: str) -> str:
-    """A TOTP code that the replay guard will accept (tests log in several times per 30 s step)."""
-    totp.replay_guard.clear()
-    return pyotp.TOTP(secret).now()
+    """A TOTP code of a fresh time step: each step is accepted once per account (stored in the database)
+    and tests log in several times per 30 s, so the TOTP clock moves one step per generated code."""
+    _clock[0] += 30
+    totp.clock = lambda: _clock[0]
+    return str(pyotp.TOTP(secret).at(_clock[0]))
 
 
 def xsrf(client: httpx.AsyncClient) -> dict[str, str]:

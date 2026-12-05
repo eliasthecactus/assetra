@@ -123,8 +123,16 @@ the new definition the next time someone saves the asset:
 | Change the field type | Stored values are not converted. Values that do not fit the new type cause validation errors on the next save. |
 | Add or remove allowed values | Values no longer allowed stay until the next save, which then fails. |
 | Make a field unique | Existing duplicates are not detected; the next save of a duplicate fails with a conflict. |
-| Change sensitivity | Takes effect immediately for display, filters and history; the search index of an asset is updated on its next save. |
+| Change sensitivity | Takes effect immediately for display, filters and history; the search index of an asset is updated on its next save. Making a confidential field public or internal needs `assets.confidential:read` (see below). |
 | Change lifecycle states | Assets with a status that is no longer in the list keep it; their next save fails until a valid status is chosen. |
+
+!!! note "Confidential fields are protected"
+    Removing a **Confidential** field, or changing its sensitivity to Public or Internal, would make its stored
+    values readable for everyone. It therefore needs `assets.confidential:read` without a scope restriction in
+    addition to `types:write`. Without it, saving is refused with "changing the sensitivity of a confidential field
+    or removing it needs assets.confidential:read" and the field is named. Marking a field confidential needs no
+    extra permission. This applies to custom types and to custom fields on module types; fields defined by a module
+    cannot be changed in the type designer at all.
 
 Find affected assets with a filter, for example `type:printer AND missing:attr.toner_model` after adding a
 required field, and fix them with bulk edit or an import.

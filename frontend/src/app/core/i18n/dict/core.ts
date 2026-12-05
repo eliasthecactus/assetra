@@ -213,6 +213,17 @@ export const coreEn = {
     internal: 'Internal',
     confidential: 'Confidential',
   },
+  configAsCode: {
+    badge: 'Managed by assetra.yaml',
+    message: 'Defined in assetra.yaml. Changes made here are overwritten at the next restart.',
+    title: 'Configuration as code',
+    intro: 'Settings and objects defined in assetra.yaml are applied at every start. Items it defines are marked "Managed by assetra.yaml".',
+    path: 'File',
+    appliedAt: 'Applied at',
+    notApplied: 'Not applied yet',
+    sha256: 'SHA-256',
+    errorTitle: 'assetra.yaml could not be applied at the last start:',
+  },
 };
 
 export const coreDe: Widen<typeof coreEn> = {
@@ -426,5 +437,16 @@ export const coreDe: Widen<typeof coreEn> = {
     public: 'Öffentlich',
     internal: 'Intern',
     confidential: 'Vertraulich',
+  },
+  configAsCode: {
+    badge: 'Verwaltet durch assetra.yaml',
+    message: 'In assetra.yaml definiert. Änderungen hier werden beim nächsten Neustart überschrieben.',
+    title: 'Konfiguration als Code',
+    intro: 'Einstellungen und Objekte aus assetra.yaml werden bei jedem Start angewendet. Was die Datei definiert, ist mit "Verwaltet durch assetra.yaml" markiert.',
+    path: 'Datei',
+    appliedAt: 'Angewendet am',
+    notApplied: 'Noch nicht angewendet',
+    sha256: 'SHA-256',
+    errorTitle: 'assetra.yaml konnte beim letzten Start nicht angewendet werden:',
   },
 };

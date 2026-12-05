@@ -134,6 +134,10 @@ rule at the same time. The mapping is re-evaluated at every sign-in.
 2. Check your roles on the profile page or with `GET /api/v1/meta/me` (source `idp:authentik`).
 3. In **Administration → Audit log** filter by entity type `auth` and look for `user_provisioned`, `roles_mapped` and
    `login`.
+4. Trigger a sensitive action (for example change a user flag in **Administration → Users**) and complete
+   **Confirm your identity**. Assetra accepts the re-authentication only if the ID token contains `auth_time`
+   (see [re-authentication](authentication.md#re-authentication-for-sensitive-actions)). If it ends with
+   `reauth_failed`, configure authentik to include `auth_time` in ID tokens and to honour `max_age`.
 
 ## Troubleshooting
 
@@ -143,5 +147,6 @@ rule at the same time. The mapping is re-evaluated at every sign-in.
 | `discovery_failed` | Wrong slug in the issuer URL, the provider uses the "same identifier for all providers" issuer mode (copy the issuer shown on the provider page), or no network access. |
 | `invalid_id_token` | No signing key selected in the provider (HS256 tokens). |
 | `token_exchange_failed` | Wrong client ID or secret. Use client type **Confidential** together with the secret in Assetra. |
+| `reauth_failed` when confirming your identity | The ID token has no `auth_time`, or the sign-in was older than 5 minutes. |
 | Signed in, but no roles | The `groups` claim is missing (custom scope mappings) or the rule value differs from the group name. Check `roles_mapped` in the audit log. |
 | No email address on the user | Assetra ignores the email when the token says `email_verified: false`. |

@@ -36,7 +36,10 @@
     <ng-template #body let-r>
       <tr>
         <td>
-          <div>{{ r.name }}</div>
+          <div>
+            {{ r.name }}
+            <app-managed-badge kind="relation_types" [key]="r.key" />
+          </div>
           <div class="mono muted small">{{ r.key }}</div>
         </td>
         <td>{{ r.inverse_name }}</td>
@@ -85,6 +88,9 @@
 >
   @let d = draft();
   <form class="stack" (ngSubmit)="save()" novalidate>
+    @if (editingKey(); as key) {
+      <app-managed-warning kind="relation_types" [key]="key" />
+    }
     <div class="form-grid">
       <div class="field">
         <label for="rt-key" class="required">{{ 'common.key' | t }}</label>

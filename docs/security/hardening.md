@@ -39,6 +39,9 @@ in the admin UI and the operating routine. Background on each control is in [Sec
 - [ ] The `secrets/` directory is outside version control and not readable for other host users.
 - [ ] The secret key is rotated with `assetra rotate-key` when people with access to it leave
       ([rotate-key](../operations/cli.md#rotate-key)).
+- [ ] If you use `assetra.yaml`, it contains no secrets: client secrets come from `${file:/run/secrets/...}` or
+      environment variables, and the file is mounted read-only
+      ([Configuration as code](../admin/configuration-as-code.md#interpolation)).
 
 ## Authentication
 
@@ -47,6 +50,8 @@ in the admin UI and the operating routine. Background on each control is in [Sec
 - [ ] At least one OIDC source works, with role mapping from IdP groups or app roles
       ([Authentication](../admin/authentication.md)).
 - [ ] MFA is enforced in the identity provider for everyone who can log in to Assetra.
+- [ ] The identity provider puts `auth_time` into ID tokens and honours `max_age`, so **Confirm your identity** works
+      for OIDC users ([Re-authentication](../admin/authentication.md#re-authentication-for-sensitive-actions)).
 - [ ] Local login is set to `break_glass_only` in **Administration > Settings**.
 - [ ] Exactly one break-glass account exists, its password and TOTP secret are sealed (for example in a safe or a
       vault with dual control). The setup admin is not break-glass by default: either flag it as break-glass in
@@ -66,6 +71,9 @@ in the admin UI and the operating routine. Background on each control is in [Sec
       ([Users and service accounts](../admin/users.md)).
 - [ ] API tokens have short expiries and are revoked when no longer needed; unused tokens (see "last used") are
       cleaned up regularly.
+- [ ] If auth sources and roles are declared in `assetra.yaml`, changes to the file go through review, write access
+      to the repository and the deployment is limited like administrator access (whoever changes the file can
+      grant any permission), and `ASSETRA_CONFIG_STRICT` stays `true` so a broken file cannot go unnoticed.
 
 ## Operations
 
@@ -73,6 +81,8 @@ in the admin UI and the operating routine. Background on each control is in [Sec
       ([Backup and restore](../operations/backup-restore.md)).
 - [ ] `assetra audit verify` runs on a schedule and a non-zero exit code raises an alert
       ([Audit log integrity](../operations/monitoring.md#audit-log-integrity)).
+- [ ] The head line of each verification (`head: event <id> at <time>, hash <hash>`) is stored outside Assetra, so
+      deleting the newest events can be detected.
 - [ ] Audit events are exported regularly to a system the database administrators cannot modify.
 - [ ] Alerts exist for high-severity events, especially `break_glass_login`, `mfa_reset`, `secret_key_rotated` and
       `backup_restored` ([What to alert on](../operations/monitoring.md#what-to-alert-on)).

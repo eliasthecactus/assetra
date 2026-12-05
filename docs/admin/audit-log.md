@@ -15,8 +15,8 @@ Every event has these fields:
 | `at` | Time (UTC). |
 | `entity_type`, `entity_id` | What changed (see below). |
 | `asset_id` | The asset concerned, for asset and relation events. |
-| `actor_id`, `actor_name` | Who did it (`null` / `anonymous` for failed sign-ins of unknown users, `cli (<os user>)` for the command line). |
-| `source` | Channel: `ui` (browser session), `api` (API token), `import` (CSV/JSON import), `cli` (command line) or `system`. |
+| `actor_id`, `actor_name` | Who did it (`null` / `anonymous` for failed sign-ins of unknown users, `cli (<os user>)` for the command line, `null` / `assetra.yaml` for [configuration as code](configuration-as-code.md)). |
+| `source` | Channel: `ui` (browser session), `api` (API token), `import` (CSV/JSON import), `cli` (command line, including `assetra config apply`), `config` (`assetra.yaml` applied at start) or `system`. |
 | `action` | For example `created`, `updated`, `deleted`, `login`. |
 | `severity` | `info` or `high`. |
 | `diff` | The change, usually `{"field": {"old": ..., "new": ...}}`; for other events a payload such as `{"ip": ..., "reason": ...}`. |
@@ -48,8 +48,18 @@ Entity types in 1.0:
 sources, roles, role assignments and user flags, MFA resets, break-glass account creation, setup completion, asset
 purges, lowering the protection of a crown jewel and approving or rejecting such a change request (ISMS), backup restore and secret key rotation. Filter on it to review the critical changes of a period.
 
-Secrets are never recorded: auth source client secrets appear as `***`, token values and passwords are not stored,
-and confidential asset fields are redacted in diffs for readers without `assets.confidential:read`.
+Secrets are never recorded: auth source client secrets appear as `***`, and token values and passwords are not
+stored.
+
+## Confidential fields
+
+Asset events store the full change, confidential attribute values included, because the hash chain covers them.
+When the list, the export or the asset history shows an event, Assetra redacts the values of confidential fields
+for readers without `assets.confidential:read` on that asset: the field appears as
+`{"old": null, "new": null, "redacted": true}`. For events of assets that no longer exist, every attribute that is
+confidential in any type is redacted. Readers who hold `assets.confidential:read` without a scope see the stored
+values. The built-in **Auditor** role holds it; a custom role with only `audit:read` or `audit:export` sees
+redacted diffs.
 
 ## Browsing and filtering
 
@@ -97,33 +107,43 @@ Verification recomputes the whole chain from the first event:
 === "UI"
 
     **Verify hash chain** on the Audit log page. The result is either "The hash chain is intact ({n} events
-    checked)." or "The hash chain is broken at event #{id} ({n} events checked): {problem}".
+    checked)." or "The hash chain is broken at event #{id} ({n} events checked): {problem}". Below it the page
+    shows the head: the number and time of the newest verified event and the start of its hash (hover for the full
+    value).
 
 === "API"
 
     ```bash
     curl "$ASSETRA_URL/api/v1/admin/audit/verify" -H "Authorization: Bearer $ASSETRA_TOKEN"
-    # {"ok": true, "checked": 36, "first_bad_id": null, "problem": null}
+    # {"ok": true, "checked": 36, "first_bad_id": null, "problem": null,
+    #  "last_id": 36, "last_hash": "9f2c...", "last_at": "2026-12-05T13:30:00Z"}
     ```
 
     On failure `ok` is `false`, `first_bad_id` names the first event that does not fit and `problem` says whether
-    `prev_hash` or the event's own `hash` does not match.
+    `prev_hash` or the event's own `hash` does not match. `last_id`, `last_hash` and `last_at` describe the head,
+    the newest event that verified (on failure, the event before `first_bad_id`; `null` without events).
 
 === "Command line"
 
     ```bash
     assetra audit verify
     # OK: 49 events, hash chain intact
+    # head: event 49 at 2026-12-05T13:30:00+00:00, hash 9f2c...
+    # Compare the head with an earlier copy kept elsewhere: removing the newest events leaves a valid chain.
     ```
 
     Exit code `0` when intact, `2` when broken
-    ("FAILED at event {id}: {problem} ({n} events verified before it)"). Suitable for a scheduled check.
+    ("FAILED at event {id}: {problem} ({n} events verified before it)", followed by the head line). Suitable for a
+    scheduled check; keep the head line of each run outside Assetra.
 
 !!! info "What the hash chain proves"
-    The chain detects modification of stored events by anyone who changes the database directly without
-    recomputing all following hashes. Someone with full write access to the database could rewrite the entire chain
-    consistently. Export the log regularly (or at least note the latest `hash`) to a system the Assetra operators
-    cannot change, and compare later exports against it.
+    The chain proves that no event before the head was changed, inserted or removed by someone who edits the
+    database without recomputing all following hashes. It cannot show that events after the head are missing:
+    deleting the newest events leaves a valid, shorter chain. Someone with full write access to the database could
+    also rewrite the entire chain consistently. Both are only detectable against a copy kept outside the database.
+    Record the head (`last_id`, `last_hash`) of each verification, or export the log regularly, to a system the
+    Assetra operators cannot change, and check later that the recorded head is still in the chain with the same
+    hash.
 
 ## Export
 
@@ -152,6 +172,12 @@ memory. Every export is itself recorded as an event (`entity_type` `audit`, acti
 period). Exports contain `prev_hash` and `hash`: keep them outside Assetra, and check later that the `hash` values
 of events you exported earlier are unchanged and still linked by `prev_hash`.
 
+Exports are redacted like the list (see [Confidential fields](#confidential-fields)), but `prev_hash` and `hash`
+always belong to the stored event. In an export made without unscoped `assets.confidential:read`, redacted events no
+longer hash to their `hash` value, so the chain cannot be re-verified offline from that file. For an export you
+want to verify outside Assetra, use an account that holds `assets.confidential:read` without a scope, for example
+the built-in Auditor role.
+
 ## Retention and forwarding
 
 In 1.0 events are kept forever; there is no retention setting and no deletion. Back them up with the database (see
@@ -159,7 +185,8 @@ In 1.0 events are kept forever; there is no retention setting and no deletion. B
 
 Forwarding to a SIEM (syslog or webhook) is **not** available in 1.0; it is planned together with outgoing webhooks
 and notifications. Until then, export periodically with an `audit:export` service-account token and ship the file
-to your SIEM, for example:
+to your SIEM. Give the token `assets.confidential:read` as well if the SIEM copy should contain confidential values
+and be verifiable offline. For example:
 
 ```bash
 since=$(date -u -d '1 hour ago' +%Y-%m-%dT%H:%M:%SZ)   # GNU date; on macOS: date -u -v-1H +%Y-%m-%dT%H:%M:%SZ

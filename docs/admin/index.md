@@ -29,6 +29,15 @@ sees only **Organisation** (it holds `org:write`), the **Auditor** role only **A
     API tokens can never re-authenticate, so actions that need it are only possible from an interactive browser
     session. See [re-authentication](authentication.md#re-authentication-for-sensitive-actions).
 
+## Configuration as code
+
+Since 1.1.0, settings, modules, auth sources, custom roles, org units, tags, custom types and relation types can also
+be declared in an `assetra.yaml` file that is applied at every start (`ASSETRA_CONFIG_FILE`). Objects the file
+defines carry a **Managed by assetra.yaml** badge on these pages, their edit forms show a warning, and
+**Settings** shows the status of the file (path, time of the last apply, checksum, last error). You can still edit
+managed objects here, but the file overwrites those changes at the next start. See
+[Configuration as code](configuration-as-code.md).
+
 ## Sensitive actions
 
 These actions require that you signed in or re-authenticated within the last 10 minutes
@@ -39,14 +48,15 @@ action after you confirm.
 |---|---|
 | Changing the local sign-in policy | Settings |
 | Creating, editing or deleting an auth source | Auth sources |
-| Editing or deleting a custom role | Roles |
+| Creating, editing or deleting a custom role | Roles |
 | Activating or deactivating a user, setting or clearing the break-glass flag | Users |
 | Resetting the MFA of a local user | Users |
 | Assigning a role, removing a role assignment | Users |
+| Creating a service account, issuing a service account token | Service accounts |
 | Purging a soft-deleted asset | Asset detail page |
 
-Creating a role, creating service accounts and their tokens, changing session timeouts or the base URL, enabling and
-disabling modules and testing an auth source do not need re-authentication, but they are audited like everything else.
+Changing session timeouts or the base URL, enabling and disabling modules, revoking service account tokens and
+testing an auth source do not need re-authentication, but they are audited like everything else.
 
 ## Guard rails
 
@@ -64,9 +74,9 @@ Assetra refuses changes that would lock you out or hand out more rights than you
 - **Module dependencies.** A module cannot be enabled before the modules it requires, or disabled while others
   require it (`409` with `missing` or `dependants`).
 
-## What is not in 1.0
+## What is not in 1.x yet
 
-The following administration features from the specification are planned for later phases and do not exist in 1.0:
+The following administration features from the specification are planned for later phases and do not exist in 1.1:
 LDAP / Active Directory sign-in, SCIM provisioning, WebAuthn, notifications (email, Teams, Telegram, webhooks),
 SIEM forwarding of the audit log, connectors, AI provider settings and extension management. Groups exist in the data
 model and appear in the user list, but 1.0 has no UI or API to create them; map IdP groups to roles with

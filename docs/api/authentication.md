@@ -29,13 +29,13 @@ send it with every **Try it out** request; see [OpenAPI document and interactive
 
 ### Personal tokens
 
-Users with `tokens:manage` (every built-in role) create their own tokens under **Profile → Personal API tokens** or
-through the API:
+Users with `tokens:manage` (every built-in role) create their own tokens under **Profile → Personal API tokens**.
+The endpoint behind it, `POST /api/v1/tokens`, accepts only an interactive browser session (session cookie plus
+`X-XSRF-TOKEN`); called with a bearer token it answers `403 forbidden`, so a token can never create further tokens.
+The request body and the response:
 
-```bash
-curl -X POST "$ASSETRA_URL/api/v1/tokens" \
-  -H "Authorization: Bearer $ASSETRA_TOKEN" -H "Content-Type: application/json" \
-  -d '{"name": "laptop report", "scopes": ["assets:read", "assets:export"], "expires_in_days": 30}'
+```json
+{"name": "laptop report", "scopes": ["assets:read", "assets:export"], "expires_in_days": 30}
 ```
 
 ```json
@@ -52,8 +52,9 @@ curl -X POST "$ASSETRA_URL/api/v1/tokens" \
 }
 ```
 
-`GET /api/v1/tokens` lists your tokens (never the secret), `DELETE /api/v1/tokens/{id}` revokes one. A personal token
-can only be created by a user (not by a service account), and from a session or another personal token.
+`GET /api/v1/tokens` lists your tokens (never the secret), `DELETE /api/v1/tokens/{id}` revokes one; both also work
+with a token. A personal token can only be created by a user (not by a service account), and only from a browser
+session.
 
 **Effective rights of a personal token = token scopes ∩ the owner's current grants.**
 
@@ -67,7 +68,9 @@ can only be created by a user (not by a service account), and from a session or 
 
 Service accounts are created by administrators (`admin.users:manage`) under **Administration → Service accounts**,
 see [Users and service accounts](../admin/users.md#service-accounts). Their tokens are created with
-`POST /api/v1/admin/service-accounts/{id}/tokens` and the same body as personal tokens.
+`POST /api/v1/admin/service-accounts/{id}/tokens` and the same body as personal tokens. Creating a service account
+and issuing its tokens are [sensitive actions](#re-authentication): they need a browser session with a recent
+re-authentication and are refused for API tokens.
 
 **Effective rights of a service-account token = exactly its scopes**, unrestricted by role scopes, because service
 accounts have no roles. The creating administrator must hold every scope ([no escalation](../admin/roles-and-permissions.md#no-escalation)).
@@ -76,7 +79,7 @@ Use one service account per integration and the smallest set of scopes, for exam
 
 | | Personal token | Service-account token |
 |---|---|---|
-| Created by | the user (`tokens:manage`) | an administrator (`admin.users:manage`) |
+| Created by | the user (`tokens:manage`), in a browser session | an administrator (`admin.users:manage`), in a browser session with recent re-authentication |
 | Endpoint | `POST /tokens` | `POST /admin/service-accounts/{id}/tokens` |
 | Rights | scopes ∩ owner's current grants (role scopes apply) | exactly the scopes |
 | Audit actor | the user | the service account |
@@ -149,8 +152,9 @@ proxy, set `ASSETRA_TRUSTED_PROXIES` so the IP limit applies to real client addr
 ## Re-authentication
 
 Some administrative actions require a sign-in or re-authentication within the last 10 minutes: changing the local
-sign-in policy, creating/changing/deleting auth sources, changing or deleting custom roles, changing user flags,
-resetting MFA, assigning and removing roles, and purging assets. The full list is in
+sign-in policy, creating/changing/deleting auth sources, creating, changing or deleting custom roles, creating
+service accounts and service account tokens, changing user flags, resetting MFA, assigning and removing roles, and
+purging assets. The full list is in
 [Administration](../admin/index.md#sensitive-actions).
 
 **API tokens can never re-authenticate**, so these actions always fail with a token, even with `*`:
@@ -172,7 +176,8 @@ With a browser session the same response carries a `reauth_url`:
 - local accounts: `POST /api/v1/auth/reauth` with `{"password": "...", "code": "123456"}` → `204`; then repeat the
   request;
 - OIDC accounts: send the browser to `/api/v1/auth/oidc/<source>/login?reauth=1&next=<path>`; the identity provider
-  asks for the credentials again and the callback returns to `next` with a fresh session.
+  asks for the credentials again and the callback returns to `next` with a fresh session. The ID token must contain
+  `auth_time`, otherwise the re-authentication fails (`/login?error=reauth_failed`).
 
 `GET /api/v1/meta/me` returns `reauth_valid_until` for the current session. Details and diagrams:
 [Authentication](../admin/authentication.md#re-authentication-for-sensitive-actions).

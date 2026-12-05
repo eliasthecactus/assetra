@@ -119,7 +119,7 @@ async def setup_verify_admin(
     if admin is None or not admin.totp_secret_enc:
         raise Conflict("create the setup admin first")
     secret = totp.decrypt_secret(rt.settings, admin.totp_secret_enc, admin.id)
-    if not totp.verify(secret, body.code, admin.id):
+    if not await totp.verify(db, admin, secret, body.code):
         raise ValidationFailed("invalid code", errors=[{"field": "code", "message": "code does not match"}])
     admin.totp_enabled = True
     await bootstrap.clear_setup_token(db)

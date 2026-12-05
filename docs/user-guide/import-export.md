@@ -119,6 +119,10 @@ An empty cell means "no value".
     A row that matches one asset updates it; a row without a match creates a new asset; a row that matches several
     assets (possible with `name`) fails with "matches several assets".
 
+    Matching only considers assets you can read (your `assets:read` scope). An asset outside your scope never
+    matches: the row is handled as if no such asset existed, so a name or unique value creates a new asset (or
+    fails on a uniqueness conflict), and an ID fails as unknown.
+
 When updating, only mapped columns are changed, and the row is applied like an edit in the form:
 
 - an **empty cell clears** the value (attribute, owner, org unit, location or criticality);
@@ -171,8 +175,8 @@ badge.
 
 !!! note "Permissions during import"
     Each row is checked against your `assets:import` grant including its scope: you can only create or update
-    assets that lie within your scope before and after the change. Writing confidential fields requires
-    `assets.confidential:read`.
+    assets that lie within your scope before and after the change. Existing assets are only matched within your
+    read scope. Writing confidential fields requires `assets.confidential:read`.
 
 ### Importing through the API
 

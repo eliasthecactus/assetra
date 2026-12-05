@@ -36,6 +36,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from assetra import __version__
 from assetra.config import Settings, get_settings
+from assetra.config_as_code.loader import ConfigError
 from assetra.core.errors import AssetraError
 
 log = logging.getLogger("assetra.cli")
@@ -456,13 +457,25 @@ async def audit_verify(settings: Settings) -> Any:
 
 def cmd_audit(args: argparse.Namespace, settings: Settings) -> int:
     result = asyncio.run(audit_verify(settings))
+    head = (
+        f"head: event {result.last_id} at {result.last_at.isoformat() if result.last_at else '-'}, "
+        f"hash {result.last_hash}"
+        if result.last_id is not None
+        else "head: no events"
+    )
     if result.ok:
         _out(f"OK: {result.checked} events, hash chain intact")
+        _out(head)
+        _out(
+            "Compare the head with an earlier copy kept elsewhere: "
+            "removing the newest events leaves a valid chain."
+        )
         return 0
     _out(
         f"FAILED at event {result.first_bad_id}: {result.problem} "
         f"({result.checked} events verified before it)"
     )
+    _out(head)
     return 2
 
 
@@ -743,6 +756,92 @@ def _describe_db(settings: Settings) -> str:
 
 
 # ---------------------------------------------------------------------------
+# Configuration as code (assetra.yaml)
+# ---------------------------------------------------------------------------
+
+
+def _config_path(args: argparse.Namespace, settings: Settings) -> Path:
+    if args.file:
+        return Path(args.file)
+    if settings.config_file is None:
+        raise CliError("no file given and ASSETRA_CONFIG_FILE is not set")
+    return settings.config_file
+
+
+def _cli_config_actor() -> Any:
+    """Changes applied from the CLI: actor ``assetra.yaml`` with source ``cli``."""
+    from assetra.config_as_code import config_actor
+
+    return config_actor("cli")
+
+
+async def config_apply(settings: Settings, path: Path, *, dry_run: bool) -> Any:
+    """Validate (``dry_run``: plan and roll back, no migrations) or apply ``path`` now.
+
+    The same code path as at start; the file is read before the runtime starts, so syntax and schema
+    errors need no database.
+    """
+    from assetra.config_as_code import apply_config, load_config
+
+    cfg = load_config(path)
+    async with runtime(settings) as rt:
+        return await apply_config(
+            rt, cfg, ctx=_cli_config_actor(), dry_run=dry_run, record_status=not dry_run
+        )
+
+
+def _print_changes(result: Any) -> None:
+    for change in result.changes:
+        _out(change.describe())
+
+
+def cmd_config_validate(args: argparse.Namespace, settings: Settings) -> int:
+    path = _config_path(args, settings)
+    result = asyncio.run(config_apply(settings, path, dry_run=True))
+    pending = len(result.changes)
+    _out(f"OK: {path} is valid ({pending} change{'s' if pending != 1 else ''} pending)")
+    return 0
+
+
+def cmd_config_apply(args: argparse.Namespace, settings: Settings) -> int:
+    path = _config_path(args, settings)
+    result = asyncio.run(config_apply(settings, path, dry_run=args.dry_run))
+    _print_changes(result)
+    count = len(result.changes)
+    if args.dry_run:
+        _out(f"dry run: {count} change{'s' if count != 1 else ''} planned, nothing written")
+    else:
+        _out(
+            f"applied {path}: {count} change{'s' if count != 1 else ''}"
+            if count
+            else f"applied {path}: no changes"
+        )
+    return 0
+
+
+async def config_export(settings: Settings) -> tuple[str, list[str]]:
+    from assetra.config_as_code import export_config, export_yaml
+
+    async with runtime(settings) as rt:
+        doc, warnings = await export_config(rt)
+    return export_yaml(doc), warnings
+
+
+def cmd_config_export(args: argparse.Namespace, settings: Settings) -> int:
+    text, warnings = asyncio.run(config_export(settings))
+    for warning in warnings:
+        print(f"warning: {warning}", file=sys.stderr)
+    if args.out in (None, "-"):
+        sys.stdout.write(text)
+        return 0
+    out = Path(args.out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(text, encoding="utf-8")
+    print(f"wrote {out}", file=sys.stderr)
+    return 0
+
+
+# ---------------------------------------------------------------------------
 # Secret key rotation
 # ---------------------------------------------------------------------------
 
@@ -878,6 +977,19 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--ignore-key-mismatch", action="store_true")
     p.set_defaults(handler=cmd_restore)
 
+    p = sub.add_parser("config", help="configuration as code (assetra.yaml)")
+    csub = p.add_subparsers(dest="action", required=True, metavar="action")
+    cp = csub.add_parser("validate", help="check a file against the schema and the database, write nothing")
+    cp.add_argument("file", nargs="?", help="default: ASSETRA_CONFIG_FILE")
+    cp.set_defaults(handler=cmd_config_validate)
+    cp = csub.add_parser("apply", help="apply a file now (same as at start)")
+    cp.add_argument("file", nargs="?", help="default: ASSETRA_CONFIG_FILE")
+    cp.add_argument("--dry-run", action="store_true", help="print the planned changes and roll back")
+    cp.set_defaults(handler=cmd_config_apply)
+    cp = csub.add_parser("export", help="write the current configuration as assetra.yaml (no secrets)")
+    cp.add_argument("--out", help="output file (default: stdout)")
+    cp.set_defaults(handler=cmd_config_export)
+
     p = sub.add_parser("rotate-key", help="re-encrypt stored secrets with a new ASSETRA_SECRET_KEY")
     p.add_argument("--new-key-file", required=True)
     p.set_defaults(handler=cmd_rotate_key)
@@ -895,7 +1007,7 @@ def main(argv: Sequence[str] | None = None, settings: Settings | None = None) ->
         if handler is cmd_openapi:
             return handler(args, None)
         return handler(args, settings or get_settings())
-    except (CliError, AssetraError) as exc:
+    except (CliError, AssetraError, ConfigError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
     except KeyboardInterrupt:

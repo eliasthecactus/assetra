@@ -1,5 +1,5 @@
 import { Page } from '@playwright/test';
-import { chooseOption, expect, reauth, secondAccount, test } from './support';
+import { apiJson, chooseOption, expect, reauth, secondAccount, test } from './support';
 
 const suffix = Date.now().toString(36);
 const ROLE_KEY = `e2e_auditor_${suffix}`;
@@ -30,6 +30,34 @@ test.describe.serial('administration', () => {
     await expect(row).toBeVisible();
     await expect(row).toContainText(ROLE_NAME);
     await expect(row.locator('td').nth(3)).toHaveText('2');
+  });
+
+  test('grants all permissions of a module (isms.*) to the custom role', async ({ page }) => {
+    await page.goto('/admin/roles');
+    await page.getByRole('button', { name: `Edit ${ROLE_NAME}` }).click();
+    await tick(page, 'perm-isms:read');
+    await tick(page, 'perm-isms.*');
+
+    // The module's permissions are covered by the wildcard: shown checked and locked.
+    for (const key of ['isms:read', 'isms:write', 'isms:approve']) {
+      const input = page.locator(`input[id="perm-${key}"]`);
+      await expect(input).toBeChecked();
+      await expect(input).toBeDisabled();
+    }
+    await expect(page.locator('.perm-section[data-module="isms"]')).toContainText('covered by isms.*');
+    await page.getByRole('button', { name: 'Save' }).click();
+    await expect(page.locator('tr').filter({ hasText: ROLE_KEY }).locator('td').nth(3)).toHaveText('3');
+
+    // Saved as the wildcard alone: the covered isms:read is dropped as redundant.
+    const roles = await apiJson<{ items: { key: string; permissions: string[] }[] }>(page, 'GET', '/admin/roles');
+    const saved = roles.items.find((r) => r.key === ROLE_KEY);
+    expect(saved?.permissions).toEqual(['assets:read', 'audit:read', 'isms.*']);
+
+    // Reopened, the wildcard shows in its module group, not under "Other permissions".
+    await page.getByRole('button', { name: `Edit ${ROLE_NAME}` }).click();
+    await expect(page.locator('input[id="perm-isms.*"]')).toBeChecked();
+    await expect(page.getByText('Other permissions on this role:')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Cancel' }).click();
   });
 
   test('assigns the role to a user, restricted to a scope', async ({ page }) => {

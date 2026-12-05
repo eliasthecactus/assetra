@@ -250,7 +250,10 @@ fields:
 | --- | --- |
 | `public` | Same as `internal`. |
 | `internal` | Visible to everyone who can read the asset. |
-| `confidential` | Readable only with `assets.confidential:read` for the asset (role scopes apply). For other users the value is redacted in the interface ("Confidential field: you lack the permission to read its value."), the API, exports and history diffs. They cannot set it ("writing confidential fields needs assets.confidential:read"). The value is never part of the search index. Filtering on it needs `assets.confidential:read` without scope restriction. |
+| `confidential` | Readable only with `assets.confidential:read` for the asset (role scopes apply). For other users the value is redacted in the interface ("Confidential field: you lack the permission to read its value."), the API, exports, history diffs and the audit log. They cannot set it ("writing confidential fields needs assets.confidential:read"). The value is never part of the search index. Filtering on it needs `assets.confidential:read` without scope restriction. |
+
+Removing a `confidential` field or lowering its sensitivity needs `assets.confidential:read` without scope in addition
+to `types:write` (`403` otherwise), because it would expose the stored values.
 
 Built-in confidential fields: **Allowed sources** of applications and **IP allowlist** of API endpoints (both
 `allowed_sources`).

@@ -53,6 +53,9 @@ permissions."
 
 ### Creating a token
 
+Tokens are created in the web interface, in a signed-in browser session. A token cannot create other tokens: the
+API answers `403` when `POST /api/v1/tokens` is called with a bearer token.
+
 1. Select **New token**.
 2. Enter a **Name** that tells you later where the token is used, for example "inventory sync script".
 3. Choose the **Scopes**: the permissions the token may use. The list offers only permissions you hold yourself.
@@ -83,7 +86,8 @@ restrictions:
 - If your account is deactivated, your tokens stop working.
 - Changes made with a token appear in the history with source **API** and your name.
 
-Some actions are not possible with any token, whatever its scopes: purging assets needs a recent interactive
+Some actions are not possible with any token, whatever its scopes: creating further tokens needs a browser session,
+and purging assets or administrative changes such as role and service account changes need a recent interactive
 sign-in or identity confirmation, which a token cannot provide. Creating a token with a scope you do not hold
 fails with "token scopes exceed your permissions: ...".
 

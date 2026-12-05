@@ -11,9 +11,12 @@ import { TextareaModule } from 'primeng/textarea';
 import { AdminApi } from '../../api/admin.api';
 import { MetaApi } from '../../api/auth.api';
 import { Permission, Role } from '../../api/models';
+import { ConfigStatusService } from '../../core/config-status.service';
 import { I18n, TranslatePipe } from '../../core/i18n/i18n.service';
 import { fieldErrors, problemMessage, problemOf } from '../../core/problem';
+import { ManagedBadgeComponent, ManagedWarningComponent } from '../../ui/config/managed-badge.component';
 import { isRoleKey } from './identifiers';
+import { coveringWildcard, moduleWildcard, normalizePermissions, permissionModule } from './permissions';
 
 interface RoleDraft {
   key: string;
@@ -22,11 +25,18 @@ interface RoleDraft {
   permissions: Set<string>;
 }
 
-interface PermissionGroup {
+/** Permissions sharing a module part (`isms`, `assets`, `admin`), grantable at once as `<module>.*`. */
+interface PermissionSection {
   module: string;
+  wildcard: string;
   items: Permission[];
 }
 
+/** Catalog group (`core` or a module id) with its sections. */
+interface PermissionGroup {
+  module: string;
+  sections: PermissionSection[];
+}
 
 /** Roles: built-in roles are read-only; custom roles combine permissions freely. */
 @Component({
@@ -41,6 +51,8 @@ interface PermissionGroup {
     TagModule,
     TextareaModule,
     TranslatePipe,
+    ManagedBadgeComponent,
+    ManagedWarningComponent,
   ],
   template: `
     <section class="page">
@@ -63,9 +75,15 @@ interface PermissionGroup {
             } @else {
               {{ 'admin.roles.editTitle' | t: { name: sel.name } }}
             }
+            @if (!sel.isNew) {
+              <app-managed-badge kind="roles" [key]="sel.key" />
+            }
           </h2>
           @if (readOnly()) {
             <p-message severity="info" [text]="'admin.roles.builtinHint' | t" />
+          }
+          @if (!sel.isNew) {
+            <app-managed-warning kind="roles" [key]="sel.key" />
           }
           <div class="form-grid">
             <div class="field">
@@ -126,20 +144,42 @@ interface PermissionGroup {
               @for (g of groups(); track g.module) {
                 <div class="perm-group" role="group" [attr.aria-labelledby]="'perm-mod-' + g.module">
                   <h3 class="small" [id]="'perm-mod-' + g.module">{{ g.module }}</h3>
-                  @for (p of g.items; track p.key) {
-                    <div class="field-check perm">
-                      <p-checkbox
-                        [inputId]="'perm-' + p.key"
-                        [binary]="true"
-                        [ngModel]="draft.permissions.has(p.key)"
-                        (ngModelChange)="toggle(p.key, $event)"
-                        [ngModelOptions]="{ standalone: true }"
-                        [disabled]="readOnly()"
-                      />
-                      <label [for]="'perm-' + p.key">
-                        <span class="mono">{{ p.key }}</span>
-                        <span class="muted small"> {{ p.description }}</span>
-                      </label>
+                  @for (s of g.sections; track s.wildcard) {
+                    <div class="perm-section" [attr.data-module]="s.module">
+                      <div class="field-check perm wildcard">
+                        <p-checkbox
+                          [inputId]="'perm-' + s.wildcard"
+                          [binary]="true"
+                          [ngModel]="draft.permissions.has(s.wildcard)"
+                          (ngModelChange)="toggle(s.wildcard, $event)"
+                          [ngModelOptions]="{ standalone: true }"
+                          [disabled]="readOnly()"
+                        />
+                        <label [for]="'perm-' + s.wildcard">
+                          <span class="mono">{{ s.wildcard }}</span>
+                          <span class="muted small"> {{ 'admin.roles.wildcard' | t: { module: s.module } }}</span>
+                        </label>
+                      </div>
+                      @for (p of s.items; track p.key) {
+                        @let cover = coveredBy(p.key);
+                        <div class="field-check perm item" [class.covered]="!!cover" [attr.data-covered-by]="cover">
+                          <p-checkbox
+                            [inputId]="'perm-' + p.key"
+                            [binary]="true"
+                            [ngModel]="!!cover || draft.permissions.has(p.key)"
+                            (ngModelChange)="toggle(p.key, $event)"
+                            [ngModelOptions]="{ standalone: true }"
+                            [disabled]="readOnly() || !!cover"
+                          />
+                          <label [for]="'perm-' + p.key">
+                            <span class="mono">{{ p.key }}</span>
+                            <span class="muted small"> {{ p.description }}</span>
+                            @if (cover) {
+                              <span class="covered-hint small"> ({{ 'admin.roles.coveredBy' | t: { wildcard: cover } }})</span>
+                            }
+                          </label>
+                        </div>
+                      }
                     </div>
                   }
                 </div>
@@ -187,6 +227,7 @@ interface PermissionGroup {
               @if (r.builtin) {
                 <p-tag severity="secondary" [value]="'admin.roles.builtin' | t" />
               }
+              <app-managed-badge kind="roles" [key]="r.key" />
             </td>
             <td class="mono">{{ r.key }}</td>
             <td class="small">{{ r.description }}</td>
@@ -234,6 +275,18 @@ interface PermissionGroup {
       align-items: flex-start;
       margin-bottom: 0.3rem;
     }
+    .perm-section + .perm-section {
+      margin-top: 0.5rem;
+    }
+    .perm.item {
+      margin-left: 1.25rem;
+    }
+    .perm.covered label {
+      opacity: 0.75;
+    }
+    .covered-hint {
+      color: var(--p-primary-color);
+    }
   `,
 })
 export class RolesPage implements OnInit {
@@ -242,6 +295,7 @@ export class RolesPage implements OnInit {
   private readonly i18n = inject(I18n);
   private readonly confirm = inject(ConfirmationService);
   private readonly toast = inject(MessageService);
+  private readonly config = inject(ConfigStatusService);
 
   protected readonly roles = signal<Role[]>([]);
   protected readonly permissions = signal<Permission[]>([]);
@@ -255,27 +309,45 @@ export class RolesPage implements OnInit {
 
   protected readonly readOnly = computed(() => !!this.selected()?.builtin && !this.selected()?.isNew);
 
+  /**
+   * Catalog groups (core first), each split into sections by module part so that every module of the
+   * catalog can be granted as a whole (`isms.*`, and `assets.*`, `admin.*`, ... within core).
+   */
   protected readonly groups = computed<PermissionGroup[]>(() => {
-    const map = new Map<string, Permission[]>();
+    const map = new Map<string, Map<string, Permission[]>>();
     for (const p of this.permissions()) {
-      const mod = p.module || 'core';
-      if (!map.has(mod)) map.set(mod, []);
-      map.get(mod)!.push(p);
+      const group = p.module || 'core';
+      const module = permissionModule(p.key);
+      if (!map.has(group)) map.set(group, new Map());
+      const sections = map.get(group)!;
+      if (!sections.has(module)) sections.set(module, []);
+      sections.get(module)!.push(p);
     }
     return [...map.entries()]
       .sort(([a], [b]) => (a === 'core' ? -1 : b === 'core' ? 1 : a.localeCompare(b)))
-      .map(([module, items]) => ({ module, items: items.sort((a, b) => a.key.localeCompare(b.key)) }));
+      .map(([module, sections]) => ({
+        module,
+        sections: [...sections.entries()]
+          .sort(([a], [b]) => (a === module ? -1 : b === module ? 1 : a.localeCompare(b)))
+          .map(([m, items]) => ({
+            module: m,
+            wildcard: moduleWildcard(m),
+            items: items.sort((a, b) => a.key.localeCompare(b.key)),
+          })),
+      }));
   });
 
-  /** Permissions on the role that are not in the catalog (wildcards, disabled modules). */
+  /** Permissions on the role without a checkbox (`*`, permissions and wildcards of disabled modules). */
   protected readonly extraPermissions = computed(() => {
     this.draftVersion();
     this.selected();
     const known = new Set(this.permissions().map((p) => p.key));
+    for (const g of this.groups()) for (const s of g.sections) known.add(s.wildcard);
     return [...this.draft.permissions].filter((p) => !known.has(p)).sort();
   });
 
   async ngOnInit(): Promise<void> {
+    void this.config.load();
     try {
       const [roles, perms] = await Promise.all([this.admin.roles(), this.meta.permissions()]);
       this.roles.set(roles.items);
@@ -321,6 +393,11 @@ export class RolesPage implements OnInit {
     this.draftVersion.update((v) => v + 1);
   }
 
+  /** The granted module wildcard that covers `key` (shown checked and locked), or null. */
+  protected coveredBy(key: string): string | null {
+    return coveringWildcard(key, this.draft.permissions);
+  }
+
   protected toggle(key: string, on: boolean): void {
     if (on) this.draft.permissions.add(key);
     else this.draft.permissions.delete(key);
@@ -339,7 +416,8 @@ export class RolesPage implements OnInit {
     const body = {
       name: this.draft.name.trim(),
       description: this.draft.description.trim(),
-      permissions: [...this.draft.permissions].sort(),
+      // Individual permissions a granted wildcard covers are redundant: keep the role minimal.
+      permissions: normalizePermissions(this.draft.permissions),
     };
     this.busy.set(true);
     this.error.set(null);

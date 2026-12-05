@@ -6,14 +6,25 @@ import { TableModule } from 'primeng/table';
 import { TagModule } from 'primeng/tag';
 import { AdminApi } from '../../api/admin.api';
 import { AuthSourceAdmin, AuthSourceTest } from '../../api/models';
+import { ConfigStatusService } from '../../core/config-status.service';
 import { I18n, TranslatePipe } from '../../core/i18n/i18n.service';
 import { problemMessage, problemOf } from '../../core/problem';
+import { ManagedBadgeComponent, ManagedWarningComponent } from '../../ui/config/managed-badge.component';
 import { AuthSourceFormComponent } from './auth-source-form.component';
 
 /** OIDC auth sources: list, create, edit, test and delete. */
 @Component({
   selector: 'app-admin-auth-sources-page',
-  imports: [ButtonModule, MessageModule, TableModule, TagModule, TranslatePipe, AuthSourceFormComponent],
+  imports: [
+    ButtonModule,
+    MessageModule,
+    TableModule,
+    TagModule,
+    TranslatePipe,
+    AuthSourceFormComponent,
+    ManagedBadgeComponent,
+    ManagedWarningComponent,
+  ],
   template: `
     <section class="page">
       <header class="page-header">
@@ -35,7 +46,13 @@ import { AuthSourceFormComponent } from './auth-source-form.component';
         <div class="panel">
           <h2 class="panel-title">
             {{ e === 'new' ? ('admin.authSources.new' | t) : ('admin.authSources.editTitle' | t: { name: e.name }) }}
+            @if (e !== 'new') {
+              <app-managed-badge kind="auth_sources" [key]="e.id" />
+            }
           </h2>
+          @if (e !== 'new') {
+            <app-managed-warning kind="auth_sources" [key]="e.id" />
+          }
           <app-auth-source-form [source]="editSource()" (saved)="onSaved($event)" (cancelled)="editing.set(null)" />
         </div>
       }
@@ -56,7 +73,10 @@ import { AuthSourceFormComponent } from './auth-source-form.component';
         </ng-template>
         <ng-template #body let-s>
           <tr>
-            <td>{{ s.name }}</td>
+            <td>
+              {{ s.name }}
+              <app-managed-badge kind="auth_sources" [key]="s.id" />
+            </td>
             <td class="mono">{{ s.id }}</td>
             <td>{{ 'admin.authSources.presets.' + s.preset | t }}</td>
             <td class="mono small">{{ s.issuer }}</td>
@@ -113,6 +133,10 @@ import { AuthSourceFormComponent } from './auth-source-form.component';
     .test-tag {
       margin-left: 0.35rem;
     }
+    app-managed-warning:not(:empty) {
+      display: block;
+      margin-bottom: 0.75rem;
+    }
   `,
 })
 export class AuthSourcesPage implements OnInit {
@@ -120,6 +144,7 @@ export class AuthSourcesPage implements OnInit {
   private readonly i18n = inject(I18n);
   private readonly confirm = inject(ConfirmationService);
   private readonly toast = inject(MessageService);
+  private readonly config = inject(ConfigStatusService);
 
   protected readonly sources = signal<AuthSourceAdmin[]>([]);
   protected readonly loading = signal(true);
@@ -133,6 +158,7 @@ export class AuthSourcesPage implements OnInit {
   });
 
   ngOnInit(): void {
+    void this.config.load();
     void this.load();
   }
 

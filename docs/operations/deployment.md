@@ -47,7 +47,7 @@ name: assetra
 
 services:
   assetra:
-    image: ghcr.io/eliasthecactus/assetra:1.0                  # (1)
+    image: ghcr.io/eliasthecactus/assetra:1.1                  # (1)
     build:
       context: ..
       dockerfile: deploy/Dockerfile                     # (2)
@@ -93,8 +93,9 @@ volumes:
   pg-data:
 ```
 
-1. Name of the image. With `docker compose up --build` the image is built from your checkout and tagged with this
-   name. If you use a published or your own registry image, change the name and drop `--build`.
+1. Name of the image. `:1.1` is the moving tag of the 1.1 release line; pin a full version such as `:1.1.0` (or a
+   digest) in production. With `docker compose up --build` the image is built from your checkout and tagged with
+   this name. If you use the published or your own registry image, change the name if needed and drop `--build`.
 2. Build context is the repository root (`..` relative to `deploy/`), because the Dockerfile needs `frontend/` and
    `backend/`.
 3. PostgreSQL via asyncpg. The URL has no password on purpose; it is injected from `DATABASE_PASSWORD`.
@@ -132,7 +133,7 @@ name: assetra-standalone
 
 services:
   assetra:
-    image: ghcr.io/eliasthecactus/assetra:1.0
+    image: ghcr.io/eliasthecactus/assetra:1.1
     build:
       context: ..
       dockerfile: deploy/Dockerfile
@@ -169,6 +170,31 @@ secrets:
   secret_key: { file: ./secrets/secret_key }
 ```
 
+## Configuration as code (`assetra.yaml`)
+
+To declare auth sources, roles, org units, tags, types, modules and settings in a file, mount a directory with
+`assetra.yaml` read-only and set `ASSETRA_CONFIG_FILE`. Client secrets referenced in the file come from Docker
+secrets:
+
+```yaml
+services:
+  assetra:
+    environment:
+      ASSETRA_CONFIG_FILE: /etc/assetra/assetra.yaml
+    volumes:
+      - assetra-data:/data
+      - ./config:/etc/assetra:ro          # directory, not the single file
+    secrets: [db_password, secret_key, entra_client_secret]
+
+secrets:
+  entra_client_secret: { file: ./secrets/entra_client_secret }   # ${file:/run/secrets/entra_client_secret}
+```
+
+The file is applied at every start after the migrations. By default an invalid file stops the start
+(`ASSETRA_CONFIG_STRICT=false` starts without it). The read-only root filesystem is no obstacle: the file is only
+read. Make the directory readable for UID 10001. Details, the schema and the CLI are in
+[Configuration as code](../admin/configuration-as-code.md).
+
 ## Volumes and files
 
 Contents of `ASSETRA_DATA_DIR` (`/data` in the image):
@@ -178,7 +204,7 @@ Contents of `ASSETRA_DATA_DIR` (`/data` in the image):
 | `assetra.db`, `assetra.db-wal`, `assetra.db-shm` | SQLite | The database. Do not copy these files while Assetra runs; use `assetra backup` |
 | `secret_key` | No `ASSETRA_SECRET_KEY(_FILE)` was given | Generated key, mode `0600`; never part of backups |
 | `backups/` | After `assetra backup` without `--out` | `assetra-backup-<UTC timestamp>.tar.gz`, mode `0600` |
-| `uploads/` | Reserved | Included in backups if it exists; 1.0 does not write uploaded files yet |
+| `uploads/` | Reserved | Included in backups if it exists; 1.1 does not write uploaded files yet |
 
 !!! tip "Bind mounts"
     Named volumes inherit the ownership of `/data` from the image. If you bind-mount a host directory instead, it
@@ -200,7 +226,7 @@ variant are set, the variable wins. No other variable has a `_FILE` variant.
 
 | | SQLite | PostgreSQL |
 | --- | --- | --- |
-| Containers | One | One recommended in 1.0 (see below) |
+| Containers | One | One recommended in 1.x (see below) |
 | Worker processes | One (`serve --workers` > 1 is refused) | `serve --workers N` |
 | Write serialisation | In-process writer lock | Advisory locks (history chain, migrations) |
 
@@ -215,22 +241,25 @@ services:
 Keep these per-process limits in mind before adding workers or replicas:
 
 - **Rate limits and login throttling are in memory per process.** API rate limits, login backoff per IP and per
-  username, the setup token throttle and the TOTP replay guard are not shared, so each process enforces them on its
-  own. (The per-account lockout stored on the user row is shared.)
+  username and the setup token throttle are not shared, so each process enforces them on its own. (The per-account
+  lockout and the last used TOTP step stored on the user row are shared, so a TOTP code is single-use across all
+  processes.)
 - **Module state is cached per process.** Enabling or disabling a module through the admin UI updates the process
   that handled the request. Restart the service after module changes when you run several workers, and always after
   `assetra modules enable|disable` on the command line.
 - **Type definitions** are reloaded automatically across processes (a generation counter in the database).
 - **Migrations** take a PostgreSQL advisory lock, so several replicas starting at once do not run them twice.
+- **`assetra.yaml`** is applied by every process at its start; an advisory lock serialises them, and the processes
+  after the first find nothing left to change.
 
-The specification's plan for several replicas with one job leader belongs to later phases; 1.0 has no job runner.
+The specification's plan for several replicas with one job leader belongs to later phases; 1.x has no job runner.
 
 ## Building the image yourself
 
 From the repository root:
 
 ```bash
-docker build -f deploy/Dockerfile --build-arg VERSION=1.0.1 -t registry.example.internal/assetra:1.0.1 .
+docker build -f deploy/Dockerfile --build-arg VERSION=1.1.0 -t registry.example.internal/assetra:1.1.0 .
 ```
 
 The Dockerfile uses BuildKit features (`# syntax=docker/dockerfile:1.7`, cache mounts), which current Docker
@@ -238,16 +267,17 @@ versions enable by default. For both architectures:
 
 ```bash
 docker buildx build -f deploy/Dockerfile --platform linux/amd64,linux/arm64 \
-  --build-arg VERSION=1.0.1 -t registry.example.internal/assetra:1.0.1 --push .
+  --build-arg VERSION=1.1.0 -t registry.example.internal/assetra:1.1.0 --push .
 ```
 
 Then set `image:` in the compose file to your tag and start without `--build`.
 
 !!! note "Published images"
-    The CI pipeline builds, scans (Trivy), generates a CycloneDX SBOM and, for version tags (`v*`), pushes signed
-    multi-architecture images to `ghcr.io/eliasthecactus/assetra` with tags `<version>`, `<major>.<minor>` and the
-    commit SHA. Assetra is in active development; until a release is tagged, build the image yourself. See
-    [Security](../security/index.md#supply-chain) for verifying signatures.
+    The CI pipeline builds, scans (Trivy and an OWASP ZAP baseline scan), generates a CycloneDX SBOM and, for
+    version tags (`v*`), pushes signed multi-architecture images to `ghcr.io/eliasthecactus/assetra` with tags
+    `<version>`, `<major>.<minor>` and the commit SHA, and publishes a GitHub release with the SBOM attached. See
+    [Security](../security/index.md#supply-chain) for verifying signatures and
+    [Contributing](../development/contributing.md#cutting-a-release) for the release process.
 
 ## Running without Compose
 
@@ -257,9 +287,9 @@ docker run -d --name assetra --restart unless-stopped \
   -p 127.0.0.1:8000:8000 -v assetra-data:/data \
   --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges:true \
   -e ASSETRA_BASE_URL=http://localhost:8000 \
-  registry.example.internal/assetra:1.0.1
+  registry.example.internal/assetra:1.1.0
 docker logs assetra 2>&1 | grep -i "setup token"
 ```
 
-Kubernetes manifests or a Helm chart are not part of 1.0. The same rules apply there: one pod with SQLite, mount the
+Kubernetes manifests or a Helm chart are not part of 1.x. The same rules apply there: one pod with SQLite, mount the
 secret key as a file and set `ASSETRA_SECRET_KEY_FILE`, use `/healthz` for liveness and `/readyz` for readiness.

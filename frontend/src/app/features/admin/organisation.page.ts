@@ -9,7 +9,9 @@ import { AdminApi } from '../../api/admin.api';
 import { DirectoryApi } from '../../api/directory.api';
 import { OrgUnit, TagInfo } from '../../api/models';
 import { Catalog } from '../../core/catalog.service';
+import { ConfigStatusService } from '../../core/config-status.service';
 import { I18n, TranslatePipe } from '../../core/i18n/i18n.service';
+import { ManagedBadgeComponent, ManagedWarningComponent } from '../../ui/config/managed-badge.component';
 
 export interface OrgRow {
   unit: OrgUnit;
@@ -36,6 +38,21 @@ export function orgTree(units: OrgUnit[]): OrgRow[] {
   return out;
 }
 
+/**
+ * Path of an org unit as `assetra.yaml` identifies it: the names from the root down, joined with "/"
+ * (`IT/Infrastructure`). Cycles and missing parents end the walk.
+ */
+export function orgUnitPath(unit: OrgUnit, units: readonly OrgUnit[]): string {
+  const byId = new Map(units.map((u) => [u.id, u]));
+  const names: string[] = [];
+  const seen = new Set<string>();
+  for (let u: OrgUnit | undefined = unit; u && !seen.has(u.id); u = u.parent_id ? byId.get(u.parent_id) : undefined) {
+    seen.add(u.id);
+    names.unshift(u.name.split(/\s+/).filter(Boolean).join(' '));
+  }
+  return names.join('/');
+}
+
 const KINDS = ['department', 'site', 'cost_centre', 'team'];
 
 interface UnitDraft {
@@ -55,7 +72,16 @@ interface TagDraft {
 /** Org units (tree) and tags. */
 @Component({
   selector: 'app-admin-organisation-page',
-  imports: [FormsModule, ButtonModule, InputTextModule, SelectModule, TableModule, TranslatePipe],
+  imports: [
+    FormsModule,
+    ButtonModule,
+    InputTextModule,
+    SelectModule,
+    TableModule,
+    TranslatePipe,
+    ManagedBadgeComponent,
+    ManagedWarningComponent,
+  ],
   template: `
     <section class="page">
       <header class="page-header">
@@ -64,6 +90,9 @@ interface TagDraft {
 
       <div class="panel stack">
         <h2 class="panel-title">{{ 'admin.org.orgUnits' | t }}</h2>
+        @if (editedUnit(); as eu) {
+          <app-managed-warning kind="org_units" [key]="unitPath(eu)" />
+        }
         <form class="form-grid" (ngSubmit)="saveUnit()" [attr.aria-label]="(unit.id ? 'admin.org.editUnit' : 'admin.org.newUnit') | t">
           <div class="field">
             <label for="ou-name" class="required">{{ 'common.name' | t }}</label>
@@ -128,6 +157,7 @@ interface TagDraft {
                     <i class="pi pi-angle-right muted" aria-hidden="true"></i>
                   }
                   {{ row.unit.name }}
+                  <app-managed-badge kind="org_units" [key]="unitPath(row.unit)" />
                 </span>
               </td>
               <td>{{ kindLabel(row.unit.kind) }}</td>
@@ -158,6 +188,9 @@ interface TagDraft {
 
       <div class="panel stack">
         <h2 class="panel-title">{{ 'admin.org.tags' | t }}</h2>
+        @if (editedTag(); as et) {
+          <app-managed-warning kind="tags" [key]="et.name" />
+        }
         <form class="form-grid" (ngSubmit)="saveTag()" [attr.aria-label]="(tag.id ? 'admin.org.editTag' : 'admin.org.newTag') | t">
           <div class="field">
             <label for="tag-name" class="required">{{ 'common.name' | t }}</label>
@@ -209,7 +242,10 @@ interface TagDraft {
           </ng-template>
           <ng-template #body let-tg>
             <tr>
-              <td><span class="tag-dot" [style.background]="tg.colour" aria-hidden="true"></span>{{ tg.name }}</td>
+              <td>
+                <span class="tag-dot" [style.background]="tg.colour" aria-hidden="true"></span>{{ tg.name }}
+                <app-managed-badge kind="tags" [key]="tg.name" />
+              </td>
               <td>{{ tg.scope ? scopeLabel(tg.scope) : ('admin.org.tagScopeAny' | t) }}</td>
               <td>{{ tg.usage }}</td>
               <td class="nowrap">
@@ -265,6 +301,7 @@ export class OrganisationPage implements OnInit {
   private readonly i18n = inject(I18n);
   private readonly confirm = inject(ConfirmationService);
   private readonly toast = inject(MessageService);
+  private readonly config = inject(ConfigStatusService);
 
   protected readonly units = signal<OrgUnit[]>([]);
   protected readonly tags = signal<TagInfo[]>([]);
@@ -272,6 +309,10 @@ export class OrganisationPage implements OnInit {
   protected unit: UnitDraft = this.emptyUnit();
   protected tag: TagDraft = this.emptyTag();
   private readonly editingUnit = signal<string | null>(null);
+  private readonly editingTag = signal<string | null>(null);
+  /** The org unit / tag being edited, as stored (the draft name may already differ). */
+  protected readonly editedUnit = computed(() => this.units().find((u) => u.id === this.editingUnit()) ?? null);
+  protected readonly editedTag = computed(() => this.tags().find((t) => t.id === this.editingTag()) ?? null);
 
   protected readonly tree = computed(() => orgTree(this.units()));
 
@@ -312,9 +353,14 @@ export class OrganisationPage implements OnInit {
   private readonly editingScope = signal<string | null>(null);
 
   ngOnInit(): void {
+    void this.config.load();
     void this.loadUnits();
     void this.loadTags();
     void this.catalog.loadTypes().catch(() => undefined);
+  }
+
+  protected unitPath(u: OrgUnit): string {
+    return orgUnitPath(u, this.units());
   }
 
   protected scopeLabel(key: string): string {
@@ -405,11 +451,13 @@ export class OrganisationPage implements OnInit {
   protected resetTag(): void {
     this.tag = this.emptyTag();
     this.editingScope.set(null);
+    this.editingTag.set(null);
   }
 
   protected editTag(t: TagInfo): void {
     this.tag = { id: t.id, name: t.name, colour: t.colour || '#6366f1', scope: t.scope || null };
     this.editingScope.set(t.scope || null);
+    this.editingTag.set(t.id);
     document.getElementById('tag-name')?.focus();
   }
 

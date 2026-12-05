@@ -2,7 +2,7 @@
 
 `assetra` is the command-line tool for running the server and for administrative tasks that need direct access to
 the database: printing the setup token, creating a break-glass administrator, resetting MFA, managing modules,
-exporting assets, verifying the audit log, backups, restores and key rotation. It is the image's entrypoint, so it
+exporting assets, verifying the audit log, applying `assetra.yaml`, backups, restores and key rotation. It is the image's entrypoint, so it
 is available in every container. This page lists every command and flag.
 
 ## Running it
@@ -33,7 +33,8 @@ Conventions:
   (`assetra export --format json > assets.json`).
 - Every command except `openapi` opens the database with the same start sequence as the server, including
   migrations when `ASSETRA_MIGRATE_ON_START` is true.
-- Every state-changing command is recorded in the history with source `cli` and actor `cli (<OS user>)`.
+- Every state-changing command is recorded in the history with source `cli` and actor `cli (<OS user>)`, except
+  `config apply`, whose changes carry the actor `assetra.yaml` (source `cli`).
 - Exit codes: `0` success, `1` error (message on stderr as `error: ...`), `2` audit verification failed, `130`
   interrupted.
 
@@ -49,12 +50,13 @@ Conventions:
 | [`modules`](#modules) | List, enable or disable modules |
 | [`export`](#export) | Export assets as CSV or JSON |
 | [`audit verify`](#audit-verify) | Verify the hash chain of the history |
+| [`config`](#config) | Validate, apply or export `assetra.yaml` (configuration as code) |
 | [`backup`](#backup) | Write a backup archive |
 | [`restore`](#restore) | Restore a backup archive |
 | [`rotate-key`](#rotate-key) | Re-encrypt stored secrets with a new secret key |
 | [`openapi`](#openapi) | Write the OpenAPI document |
 
-Global options: `-h`, `--help` (also per command) and `--version` (prints `assetra 1.0.1`).
+Global options: `-h`, `--help` (also per command) and `--version` (prints `assetra 1.1.0`).
 
 ## serve
 
@@ -225,8 +227,73 @@ assetra audit verify
 ```
 
 Prints `OK: <n> events, hash chain intact` (exit `0`) or
-`FAILED at event <id>: <problem> (<n> events verified before it)` (exit `2`). See
-[Monitoring and logs](monitoring.md#audit-log-integrity).
+`FAILED at event <id>: <problem> (<n> events verified before it)` (exit `2`), followed by the head of the chain:
+
+```text
+OK: 49 events, hash chain intact
+head: event 49 at 2026-12-05T13:30:00+00:00, hash 9f2c...
+Compare the head with an earlier copy kept elsewhere: removing the newest events leaves a valid chain.
+```
+
+The head is the newest event that verified (`head: no events` on an empty history). Removing the newest events
+leaves a valid, shorter chain, so store the head line of each run outside Assetra and check that an earlier head is
+still present with the same hash. See [Monitoring and logs](monitoring.md#audit-log-integrity).
+
+## config
+
+Validate, apply or export the configuration-as-code file `assetra.yaml`. The file format and the apply semantics are
+described in [Configuration as code](../admin/configuration-as-code.md).
+
+```text
+assetra config validate [FILE]
+assetra config apply [FILE] [--dry-run]
+assetra config export [--out OUT]
+```
+
+| Command | Option | Meaning |
+| --- | --- | --- |
+| `validate` | `FILE` | File to check; default `ASSETRA_CONFIG_FILE` |
+| `apply` | `FILE` | File to apply; default `ASSETRA_CONFIG_FILE` |
+| `apply` | `--dry-run` | Print the planned changes and roll back |
+| `export` | `--out` | Output file (parent directories are created); default (or `-`) is stdout |
+
+Without `FILE` and without `ASSETRA_CONFIG_FILE`, `validate` and `apply` fail with
+`no file given and ASSETRA_CONFIG_FILE is not set`.
+
+**validate** reads, interpolates and validates the file, then applies it in a transaction that is rolled back, so
+the service rules and references to existing objects are checked too. Nothing is written and no module migrations
+run. Output: `OK: /etc/assetra/assetra.yaml is valid (2 changes pending)`, or the problems on stderr with the YAML
+path of each (exit `1`):
+
+```text
+error: /etc/assetra/assetra.yaml is invalid:
+  roles[0].permissions: unknown permission 'nope:read'
+```
+
+**apply** does what the server does at start: one transaction, all or nothing, audited with the actor `assetra.yaml`
+and source `cli`. It prints one line per change and a summary:
+
+```text
+created  roles: isms_editor
+updated  auth_sources: entra (role_mapping)
+applied /etc/assetra/assetra.yaml: 2 changes
+```
+
+`applied ...: no changes` when the database already matches. With `--dry-run` the summary is
+`dry run: 2 changes planned, nothing written`. A successful apply updates the configuration status shown on the
+Settings page. If the file enables or disables a module, restart the server afterwards (see the warning under
+[modules](#modules)).
+
+**export** writes the current configuration (settings, modules, custom types and custom fields, custom relation types,
+org units, tags, custom roles, auth sources) as a file that applies without changes. Client secrets are replaced by
+placeholders such as `${ENTRA_CLIENT_SECRET}`; warnings about objects that cannot be exported go to stderr. With
+`--out` it prints `wrote <file>` on stderr.
+
+```bash
+docker compose exec assetra assetra config validate
+docker compose exec assetra assetra config apply --dry-run
+docker compose exec -T assetra assetra config export > assetra.yaml
+```
 
 ## backup
 

@@ -37,8 +37,8 @@ async def find_local_user(db: AsyncSession, username: str) -> Principal | None:
     )
 
 
-def check_credentials(
-    settings: Settings, principal: Principal | None, password: str, code: str
+async def check_credentials(
+    db: AsyncSession, settings: Settings, principal: Principal | None, password: str, code: str
 ) -> str | None:
     """None when password and TOTP code are valid, else a reason (for the audit log only)."""
     if principal is None:
@@ -57,8 +57,11 @@ def check_credentials(
         # nosemgrep
         log.error("TOTP secret of principal %s cannot be decrypted (wrong secret key?)", principal.id)
         return "mfa_secret_unreadable"
-    if not totp.verify(secret, code, principal.id):
+    step = totp.matching_step(secret, code)
+    if step is None:
         return "bad_code"
+    if not await totp.claim_step(db, principal, step):
+        return "code_reused"
     return None
 
 
@@ -103,7 +106,7 @@ async def login(
     if retry > 0:
         raise TooManyRequests("too many failed logins; try again later", retry_after=retry)
 
-    reason = check_credentials(settings, principal, password, code)
+    reason = await check_credentials(db, settings, principal, password, code)
     if reason is None and principal is not None:
         policy = await store.get(db, store.LOCAL_LOGIN, "all")
         if policy == "break_glass_only" and not principal.is_break_glass:
@@ -171,7 +174,7 @@ async def reauthenticate(
     retry = _retry_after(principal, ip_key, user_key)
     if retry > 0:
         raise TooManyRequests("too many failed attempts; try again later", retry_after=retry)
-    reason = check_credentials(settings, principal, password, code)
+    reason = await check_credentials(db, settings, principal, password, code)
     if reason is not None:
         _register_failure(principal, ip_key, user_key)
         await audit.record(

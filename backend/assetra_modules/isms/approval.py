@@ -31,6 +31,14 @@ DIMENSIONS = ("confidentiality", "integrity", "availability")
 SEPARATION_OF_DUTIES = (
     "separation of duties: a change request cannot be approved or rejected by the person who requested it"
 )
+HUMAN_REQUESTER = (
+    "separation of duties: lowering the protection of a crown jewel is requested by a human user; service "
+    "accounts cannot file change requests because they are not tied to one person"
+)
+HUMAN_DECIDER = (
+    "separation of duties: change requests are approved or rejected by a human user; service accounts "
+    "cannot decide them because they are not tied to one person"
+)
 
 
 def serialize(req: ChangeRequest, asset: Asset) -> dict[str, Any]:
@@ -177,7 +185,13 @@ async def load_request(
 
 
 def check_decider(ctx: AuthContext, reg: TypeRegistry, req: ChangeRequest, asset: Asset) -> None:
-    """Approver/rejecter: ``isms:approve`` within scope and not the requester."""
+    """Approver/rejecter: a human user holding ``isms:approve`` within scope who is not the requester.
+
+    Service accounts are refused outright: no owner or creator is recorded for them, so a requester could
+    otherwise approve their own request through a service account token.
+    """
+    if ctx.kind != "user":
+        raise Forbidden(HUMAN_DECIDER, missing=[])
     if not can_on_state(ctx, reg, APPROVE, asset.type_key, AssetState.of(asset)):
         raise Forbidden(f"{APPROVE} does not cover this asset", missing=[APPROVE])
     if req.requested_by is not None and req.requested_by == ctx.principal_id:

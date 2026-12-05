@@ -114,11 +114,35 @@ On failure, traces and screenshots are kept in `test-results/`; in CI an HTML re
 
 | Job | Steps |
 | --- | --- |
+| `version` | `.github/scripts/release.py check`: the versions in `backend/pyproject.toml`, `backend/assetra/__init__.py` and `frontend/package.json` agree, and `CHANGELOG.md` has a `## [<version>] - YYYY-MM-DD` section; on a `v*` tag also that the tag is `v<version>` |
 | `backend` | `uv sync --frozen`; `ruff check`; `ruff format --check`; `mypy assetra assetra_modules`; `pytest --cov=assetra.core --cov-fail-under=80` on SQLite and PostgreSQL; OpenAPI contract diff against `frontend/openapi.json` |
 | `sast` | Bandit on `backend/assetra` and `backend/assetra_modules`; Semgrep with the Python and TypeScript rule packs |
 | `frontend` | `npm ci`; `npm run lint`; `npm test`; `npm run build` |
 | `e2e` | After `backend` and `frontend`: backend `uv sync`, `npm ci`, Playwright Chromium, `npm run build`, `npx playwright test` |
-| `image` | After `backend`, `frontend` and `sast`: build, Trivy scan (critical and high fail), CycloneDX SBOM; for `v*` tags also multi-arch push to GHCR, cosign signature and SBOM attestation |
+| `image` | After `version`, `backend`, `frontend`, `sast` and `e2e`: build (amd64), Trivy scan (critical and high fail), DAST with the OWASP ZAP baseline scan (see below), CycloneDX SBOM (uploaded as the `sbom` artifact); for `v*` tags also multi-arch push to GHCR, cosign signature and SBOM attestation |
+| `release` | Only for `v*` tags, after `image`: creates the GitHub release `Assetra <version>` with notes generated from the `CHANGELOG.md` section (`release.py notes`) plus the image and cosign details, and attaches the SBOM as `assetra-<version>-sbom.cdx.json` |
+
+### DAST (OWASP ZAP)
+
+The `image` job starts the freshly built image the way the compose files do (read-only root filesystem, no
+capabilities, SQLite on a `tmpfs`), waits for `/readyz` and runs `zap-baseline.py` (ZAP 2.17.1, pinned by digest)
+against it: a two-minute spider followed by ZAP's passive rules. `.zap/rules.tsv` lists the alerts that were reviewed
+and are ignored, one per line with the rule ID, `IGNORE` and the reason. **Any other warning fails the build.** The
+HTML and JSON reports are uploaded as the `zap-report` artifact, also when the scan fails.
+
+When the scan reports something new, open the report from the run, then either fix the cause or, if the finding is
+accepted, add the rule ID to `.zap/rules.tsv` with a reason that a reviewer can check. To reproduce it locally:
+
+```bash
+docker build -f deploy/Dockerfile -t assetra:scan .
+docker network create dast
+docker run -d --name assetra --network dast --read-only --tmpfs /tmp --tmpfs /data:uid=10001 --cap-drop ALL \
+  -e ASSETRA_BASE_URL=http://assetra:8000 assetra:scan
+# wait until `docker ps` shows the container as healthy, then:
+mkdir -p zap && cp .zap/rules.tsv zap/ && chmod -R 777 zap
+docker run --rm --network dast -v "$PWD/zap:/zap/wrk:rw" ghcr.io/zaproxy/zaproxy:2.17.1 \
+  zap-baseline.py -t http://assetra:8000/ -m 2 -c rules.tsv -r zap-report.html
+```
 
 `.github/workflows/docs.yml` builds this documentation with `mkdocs build --strict` for changes under `docs/` or to
 `mkdocs.yml`, and publishes it to GitHub Pages from `main`. Check documentation changes locally with:

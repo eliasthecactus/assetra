@@ -27,6 +27,7 @@ from assetra.core.assets.service import (
     create_asset,
     dumps,
     patch_asset,
+    read_filter,
     serialize_assets,
     source_key,
     state_diff,
@@ -374,10 +375,23 @@ async def _row_data(
 
 
 async def _find_existing(
-    session: AsyncSession, reg: TypeRegistry, type_key: str, match_on: str, data: Mapping[str, Any]
+    session: AsyncSession,
+    ctx: AuthContext,
+    reg: TypeRegistry,
+    type_key: str,
+    match_on: str,
+    data: Mapping[str, Any],
 ) -> Asset | Literal["ambiguous"] | None:
+    """Live asset matching the row, among the assets the caller can read (``assets:read`` scopes).
+
+    Assets outside the caller's read scope are invisible, exactly as ``GET /assets/{id}`` answers 404: they
+    never match, so neither an "ambiguous match" nor a scope error reveals that they exist.
+    """
     types = sorted(reg.expand_types([type_key]))
     stmt = select(Asset).where(Asset.type_key.in_(types), Asset.deleted_at.is_(None))
+    visible = read_filter(ctx, reg)
+    if visible is not None:
+        stmt = stmt.where(visible)
     if match_on == "id":
         if not data.get("id"):
             return None
@@ -479,7 +493,9 @@ async def import_assets(
         if not row_errors:
             try:
                 existing = (
-                    await _find_existing(session, reg, opts.type_key, match_on, data) if match_on else None
+                    await _find_existing(session, ctx, reg, opts.type_key, match_on, data)
+                    if match_on
+                    else None
                 )
                 if existing == "ambiguous":
                     raise ValidationFailed(
@@ -490,7 +506,7 @@ async def import_assets(
                     by_id = (
                         existing
                         if match_on == "id"
-                        else await _find_existing(session, reg, opts.type_key, "id", data)
+                        else await _find_existing(session, ctx, reg, opts.type_key, "id", data)
                     )
                     if by_id is None:
                         raise ValidationFailed(

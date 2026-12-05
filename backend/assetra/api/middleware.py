@@ -405,6 +405,9 @@ class SecurityHeadersMiddleware:
             (b"cross-origin-opener-policy", b"same-origin"),
             (b"cross-origin-resource-policy", b"same-origin"),
         ]
+        if path != DOCS_PATH:
+            # Swagger UI loads its assets from a CDN, so require-corp would break the API docs page.
+            out.append((b"cross-origin-embedder-policy", b"require-corp"))
         if self.hsts:
             out.append((b"strict-transport-security", HSTS.encode()))
         return out

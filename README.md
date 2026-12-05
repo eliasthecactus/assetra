@@ -65,6 +65,8 @@ Everything except the following lives in the database and the admin UI.
 | `ASSETRA_SESSION_IDLE_MINUTES` / `ASSETRA_SESSION_ABSOLUTE_HOURS` | 60 / 12 | Session lifetime defaults |
 | `ASSETRA_REAUTH_WINDOW_MINUTES` | 10 | How long a re-authentication stays valid for sensitive actions |
 | `ASSETRA_MAX_IMPORT_BYTES` | 20 MiB | Import size limit |
+| `ASSETRA_CONFIG_FILE` | – | Optional `assetra.yaml` applied at every start (configuration as code) |
+| `ASSETRA_CONFIG_STRICT` | `true` | Refuse to start when `assetra.yaml` is invalid; `false` logs the error and starts anyway |
 | `ASSETRA_METRICS` | `false` | Expose Prometheus metrics at `/metrics` |
 | `ASSETRA_LOG_LEVEL` / `ASSETRA_LOG_JSON` | `INFO` / `true` | JSON logs to stdout with request IDs |
 | `ASSETRA_MIGRATE_ON_START` | `true` | Run migrations (core, then enabled modules) at start |

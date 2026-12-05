@@ -166,6 +166,15 @@ export const assetsEn = {
       relation_added: 'Relation added',
       relation_removed: 'Relation removed',
     },
+    changeRequest: {
+      requested: 'Protection change requested',
+      approved: 'Protection change approved',
+      rejected: 'Protection change rejected',
+      withdrawn: 'Protection change request withdrawn',
+    },
+    lowers: 'Lowers',
+    overrideRequested: 'as an override',
+    details: 'Details',
   },
 };
 
@@ -334,5 +343,14 @@ export const assetsDe: Widen<typeof assetsEn> = {
       relation_added: 'Beziehung hinzugefügt',
       relation_removed: 'Beziehung entfernt',
     },
+    changeRequest: {
+      requested: 'Änderung des Schutzbedarfs beantragt',
+      approved: 'Änderung des Schutzbedarfs genehmigt',
+      rejected: 'Änderung des Schutzbedarfs abgelehnt',
+      withdrawn: 'Antrag auf Änderung des Schutzbedarfs zurückgezogen',
+    },
+    lowers: 'Senkt',
+    overrideRequested: 'als Übersteuerung',
+    details: 'Details',
   },
 };

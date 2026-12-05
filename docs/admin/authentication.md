@@ -12,14 +12,16 @@ again. Settings live under **Administration → Settings** and **Administration 
 
 A local account signs in with **Username**, **Password** and **Authenticator code** in one step. There is no
 password-only login: every local account has a TOTP secret (RFC 6238, 6 digits, 30-second steps, SHA-1, one step of
-clock drift tolerated in either direction) and each code is accepted only once.
+clock drift tolerated in either direction) and each code is accepted only once. The last accepted time step is
+stored with the account in the database and updated with a conditional write, so a used code (or an older code
+still inside the drift window) is refused in every worker process and after a restart.
 
 - Passwords are at least 12 characters and are stored as argon2id hashes.
 - TOTP secrets are stored encrypted with AES-256-GCM (key derived from `ASSETRA_SECRET_KEY`).
 - Any failure (unknown user, wrong password, wrong code, inactive account, local sign-in not allowed) returns the
   same `401` with "invalid username, password or code". The real reason is recorded in the audit log
-  (`login_failed` with `diff.reason`, for example `bad_password`, `bad_code`, `unknown_user`, `inactive`,
-  `local_login_disabled`).
+  (`login_failed` with `diff.reason`, for example `bad_password`, `bad_code`, `code_reused`, `unknown_user`,
+  `inactive`, `local_login_disabled`).
 
 Local accounts are created in only two ways:
 
@@ -216,7 +218,7 @@ sides: [Microsoft Entra ID](oidc-entra.md), [Authentik](oidc-authentik.md), [Key
 | Provider | `preset` | `entra`, `authentik`, `keycloak` or `generic`. All presets default to the scopes `openid profile email` and the groups claim `groups`; the UI pre-fills an issuer template. |
 | Name | `name` | Label of the sign-in button. |
 | Identifier | `id` | 2 to 63 characters: lowercase letters, digits, `-` and `_`, starting with a letter (`^[a-z][a-z0-9_-]{1,62}$`); not `local`. Part of the redirect URI, cannot be changed later. The form proposes one from the name and checks the same rule. |
-| Directory (tenant) ID | – | Entra ID only, required: the tenant GUID (a domain is refused by the form); fills in the issuer. |
+| Directory (tenant) ID | – | Entra ID only, required: the tenant GUID (a domain is refused by the form, and by the API since 1.1); fills in the issuer. |
 | Issuer URL | `issuer` | Must match the `issuer` in the provider's discovery document. Entra ID: exactly `https://login.microsoftonline.com/<tenant GUID>/v2.0` (see [Microsoft Entra ID](oidc-entra.md)). |
 | Client ID | `client_id` | |
 | Client secret | `client_secret` | Write-only. See below. |
@@ -306,9 +308,11 @@ type `reauth-required`, the extra fields `auth_source` and `reauth_url`, and the
     The dialog offers **Continue with identity provider**, which navigates to
     `/api/v1/auth/oidc/<source>/login?reauth=1&next=<current page>`. Assetra sends `prompt=login` and `max_age=0`, so
     the provider must ask for the credentials again instead of reusing its own session. On return Assetra checks
-    that the same user signed in (`reauth_mismatch` otherwise) and, if the ID token carries `auth_time`, that the
-    authentication is at most 5 minutes old (`reauth_failed` otherwise). The callback replaces the session with a
-    new one and returns to the page.
+    that the same user signed in (`reauth_mismatch` otherwise) and that the ID token's `auth_time` is at most
+    5 minutes old. An ID token without `auth_time` cannot prove a fresh sign-in, so the re-authentication fails
+    with `reauth_failed` (the audit log says that `auth_time` is missing). Configure the identity provider to
+    include `auth_time` in ID tokens and to honour `max_age`; normal sign-ins do not need it. The callback replaces
+    the session with a new one and returns to the page.
 
 ```mermaid
 sequenceDiagram
@@ -334,8 +338,9 @@ sequenceDiagram
 ```
 
 API tokens can never re-authenticate. Sensitive actions are therefore impossible with a bearer token, even an
-administrator's (`reauth_url` is `null` in that case). This is deliberate: a leaked token cannot change roles, users
-or auth sources.
+administrator's (`reauth_url` is `null` in that case). This is deliberate: a leaked token cannot change roles, users,
+service accounts or auth sources. For the same reason a token cannot create personal tokens; those are created only
+in a browser session.
 
 ## Audit events
 

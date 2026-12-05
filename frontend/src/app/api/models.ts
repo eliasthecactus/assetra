@@ -492,6 +492,39 @@ export interface AdminSettings {
   session_absolute_hours: number;
 }
 
+/** Objects defined in `assetra.yaml` (config as code), by kind. */
+export interface ConfigManaged {
+  /** `AdminSettings` field names (`base_url`). */
+  settings: string[];
+  /** Module ids. */
+  modules: string[];
+  /** Auth source ids. */
+  auth_sources: string[];
+  /** Role keys. */
+  roles: string[];
+  /** Org unit paths: ancestor names and the name joined with "/" (`IT/Infrastructure`), case-insensitive. */
+  org_units: string[];
+  /** Tag names (case-insensitive). */
+  tags: string[];
+  /** Asset type keys. */
+  types: string[];
+  /** Relation type keys. */
+  relation_types: string[];
+}
+
+export type ConfigManagedKind = keyof ConfigManaged;
+
+/** `GET /admin/config-status`: whether `assetra.yaml` is in use and what it defines. */
+export interface ConfigStatus {
+  enabled: boolean;
+  path: string | null;
+  sha256: string | null;
+  applied_at: string | null;
+  /** Why the file could not be applied at the last start (null when it was applied). */
+  error: string | null;
+  managed: ConfigManaged;
+}
+
 export type OidcPreset = 'entra' | 'authentik' | 'keycloak' | 'generic';
 
 export interface RoleMappingRule {
@@ -562,6 +595,10 @@ export interface AuditVerify {
   checked: number;
   first_bad_id: number | null;
   problem: string | null;
+  /** Newest event that verified (on failure: the one before the bad event). Compare with an external copy. */
+  last_id?: number | null;
+  last_hash?: string | null;
+  last_at?: string | null;
 }
 
 export interface CIA {

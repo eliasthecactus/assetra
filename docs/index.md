@@ -17,7 +17,7 @@ through a documented REST API.
 
 ## Who it is for
 
-| Persona | Main questions | What helps in 1.0 |
+| Persona | Main questions | What helps in 1.x |
 | --- | --- | --- |
 | IT professional | What do we have, where does it run, what depends on it? | Fast search, filter expressions, bulk edit, CSV/JSON import, relations and impact view |
 | Security professional | What is exposed, unowned, expiring or unclassified? | Confidential fields, protection requirements (CIA), filters on owner and dates, full history |
@@ -26,7 +26,7 @@ through a documented REST API.
 
 Read [Getting started](getting-started/index.md) for a reading path per persona.
 
-## What version 1.0 contains
+## What version 1.1 contains
 
 - **Asset engine**: built-in and custom asset types with inheritance, typed attributes (20 field types),
   lifecycle states, owners, org units, locations, criticality and tags.
@@ -46,8 +46,11 @@ Read [Getting started](getting-started/index.md) for a reading path per persona.
   supporting assets they depend on.
 - **Operations**: REST API with OpenAPI, CLI for backups, exports and recovery, health endpoints, optional
   Prometheus metrics. English and German user interface, light and dark theme.
+- **Configuration as code** (new in 1.1): an optional `assetra.yaml` declares settings, modules, identity
+  providers with role mapping, custom roles, org units, tags and custom types; applied at every start, idempotent
+  and audited. See [Configuration as code](admin/configuration-as-code.md).
 
-Not in 1.0: connectors, LDAP, the graph explorer, MCP, risk register, notifications and the other items listed in
+Not in 1.x yet: connectors, LDAP, the graph explorer, MCP, risk register, notifications and the other items listed in
 the [Roadmap](roadmap.md).
 
 ## Quick links

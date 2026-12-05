@@ -248,6 +248,8 @@ async def set_protection(
     before_eff = effective(manual_values(row, primary), up.inherited)
     after_eff = effective(values if has_values(values) else None, up.inherited)
     if is_crown_jewel(before_eff) and approval.lowered(before_eff, after_eff):
+        if ctx.kind != "user":
+            raise Forbidden(approval.HUMAN_REQUESTER, missing=[])
         req = await approval.create(
             session,
             ctx,

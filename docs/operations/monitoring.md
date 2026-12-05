@@ -119,16 +119,19 @@ docker compose exec assetra assetra audit verify
 
 | Exit code | Output |
 | --- | --- |
-| `0` | `OK: <n> events, hash chain intact` |
-| `2` | `FAILED at event <id>: <problem> (<n> events verified before it)` |
+| `0` | `OK: <n> events, hash chain intact`, then `head: event <id> at <time>, hash <hash>` |
+| `2` | `FAILED at event <id>: <problem> (<n> events verified before it)`, then the head line |
 | `1` | Any other error (for example, the database is unreachable) |
 
 `<problem>` is either `prev_hash does not match previous event` (a row was removed or reordered) or
 `hash does not match event content` (a row was modified). The same check is available to users with
 `audit:export` at `GET /api/v1/admin/audit/verify`.
 
-The chain detects tampering inside the database, but someone with full database access could rewrite the whole chain.
-Exporting events to a system the database administrators cannot change gives you an external anchor.
+The chain detects edits, insertions and deletions before its head, the newest verified event (`last_id`,
+`last_hash` and `last_at` in the API response). It cannot detect that the newest events were deleted, because the
+shorter chain is still valid, and someone with full database access could rewrite the whole chain. Both need an
+external anchor: keep the head of every scheduled verification, or regular exports, on a system the database
+administrators cannot change, and check that the previous head is still in the chain with the same hash.
 
 !!! note "No SIEM forwarding in 1.0"
     Forwarding events via syslog or webhooks is planned for a later phase. Until then, pull events with a service

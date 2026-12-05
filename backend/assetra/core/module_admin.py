@@ -31,14 +31,8 @@ def module_infos(rt: Runtime, *, admin: bool = False) -> list[dict[str, Any]]:
     return out
 
 
-async def set_module_enabled(
-    rt: Runtime, db: AsyncSession, ctx: AuthContext, module_id: str, enabled: bool
-) -> bool:
-    """Enable/disable ``module_id`` and commit. Returns False when nothing changed.
-
-    Migrations run in a worker thread on their own connection before this session writes, so the
-    SQLite writer never sees a stale snapshot.
-    """
+def check_module_change(rt: Runtime, module_id: str, enabled: bool) -> bool:
+    """Validate enabling/disabling ``module_id`` against the current state. False when nothing changes."""
     mm = rt.modules
     if module_id not in mm.modules:
         raise NotFound(f"module {module_id!r} is not installed")
@@ -52,32 +46,59 @@ async def set_module_enabled(
         dependants = mm.dependants(module_id, mm.enabled)
         if dependants:
             raise Conflict(f"disable dependent modules first: {', '.join(dependants)}", dependants=dependants)
+    return True
 
+
+async def record_module_change(
+    rt: Runtime, db: AsyncSession, ctx: AuthContext, module_id: str, enabled: bool
+) -> bool:
+    """Flag, type sync, history and staged event in the caller's transaction; no migrations, no commit.
+
+    The module's migrations must have run before enabling it. ``rt.modules.enabled`` changes in memory at
+    once; a caller that rolls back must restore it (and the type registry reloads by generation).
+    """
+    if not check_module_change(rt, module_id, enabled):
+        return False
+    await rt.modules.set_enabled(db, module_id, enabled)
+    await sync_definitions(db, rt.modules)
+    action = "enabled" if enabled else "disabled"
+    await history.record(
+        db,
+        ctx,
+        entity_type="module",
+        entity_id=module_id,
+        action=action,
+        diff={"enabled": {"old": not enabled, "new": enabled}},
+    )
+    events.stage(
+        db,
+        events.DomainEvent(
+            name=f"module.{action}",
+            payload={"module_id": module_id},
+            actor_id=ctx.principal_id,
+            source=ctx.source,
+        ),
+    )
+    return True
+
+
+async def set_module_enabled(
+    rt: Runtime, db: AsyncSession, ctx: AuthContext, module_id: str, enabled: bool
+) -> bool:
+    """Enable/disable ``module_id`` and commit. Returns False when nothing changed.
+
+    Migrations run in a worker thread on their own connection before this session writes, so the
+    SQLite writer never sees a stale snapshot.
+    """
+    mm = rt.modules
+    if not check_module_change(rt, module_id, enabled):
+        return False
     previous = set(mm.enabled)
     await db.rollback()  # end any read snapshot before the migration commits schema changes
     if enabled:
         await asyncio.to_thread(migrate.upgrade, rt.settings, [module_id], mm)
     try:
-        await mm.set_enabled(db, module_id, enabled)
-        await sync_definitions(db, mm)
-        action = "enabled" if enabled else "disabled"
-        await history.record(
-            db,
-            ctx,
-            entity_type="module",
-            entity_id=module_id,
-            action=action,
-            diff={"enabled": {"old": not enabled, "new": enabled}},
-        )
-        events.stage(
-            db,
-            events.DomainEvent(
-                name=f"module.{action}",
-                payload={"module_id": module_id},
-                actor_id=ctx.principal_id,
-                source=ctx.source,
-            ),
-        )
+        await record_module_change(rt, db, ctx, module_id, enabled)
         await events.commit(db)
     except BaseException:
         mm.enabled = previous

@@ -1,7 +1,8 @@
 """Process configuration from environment variables.
 
 Secrets support a ``<NAME>_FILE`` variant (Docker/Kubernetes secrets). Everything else
-(auth sources, modules, roles) lives in the database and is managed through the admin API.
+(auth sources, modules, roles) lives in the database and is managed through the admin API, or declared in
+the optional ``assetra.yaml`` (``ASSETRA_CONFIG_FILE``) that is applied at start.
 """
 
 from __future__ import annotations
@@ -43,6 +44,14 @@ class Settings(BaseSettings):
     reauth_window_minutes: int = Field(10, alias="ASSETRA_REAUTH_WINDOW_MINUTES")
     max_import_bytes: int = Field(20 * 1024 * 1024, alias="ASSETRA_MAX_IMPORT_BYTES")
     run_migrations_on_start: bool = Field(True, alias="ASSETRA_MIGRATE_ON_START")
+    # Configuration as code: optional assetra.yaml applied at every start (see assetra.config_as_code).
+    config_file: Path | None = Field(None, alias="ASSETRA_CONFIG_FILE")
+    config_strict: bool = Field(True, alias="ASSETRA_CONFIG_STRICT")
+
+    @field_validator("config_file", mode="before")
+    @classmethod
+    def _empty_path(cls, v: object) -> object:
+        return None if isinstance(v, str) and not v.strip() else v
 
     @field_validator("trusted_proxies", mode="before")
     @classmethod

@@ -128,10 +128,20 @@ def diff_dicts(before: dict[str, Any], after: dict[str, Any]) -> dict[str, Any]:
 
 @dataclass
 class VerifyResult:
+    """``checked`` events verified up to the head (``last_*``: the newest verified event).
+
+    The chain proves that no event was changed, inserted or removed *before* the head. Removing the newest
+    events (tail truncation) leaves a valid shorter chain; it is only detectable by comparing the head with
+    a copy kept outside the database (an earlier verify result, an exported audit log).
+    """
+
     ok: bool
     checked: int
     first_bad_id: int | None = None
     problem: str | None = None
+    last_id: int | None = None
+    last_hash: str | None = None
+    last_at: datetime | None = None
 
 
 async def iter_events(session: AsyncSession, batch: int = 1000) -> AsyncIterator[ChangeEvent]:
@@ -152,11 +162,25 @@ async def iter_events(session: AsyncSession, batch: int = 1000) -> AsyncIterator
 async def verify_chain(session: AsyncSession) -> VerifyResult:
     prev = GENESIS_HASH
     checked = 0
+    last: ChangeEvent | None = None
+
+    def result(ok: bool, bad: int | None = None, problem: str | None = None) -> VerifyResult:
+        return VerifyResult(
+            ok,
+            checked,
+            bad,
+            problem,
+            last_id=last.id if last else None,
+            last_hash=last.hash if last else None,
+            last_at=last.at if last else None,
+        )
+
     async for ev in iter_events(session):
         if ev.prev_hash != prev:
-            return VerifyResult(False, checked, ev.id, "prev_hash does not match previous event")
+            return result(False, ev.id, "prev_hash does not match previous event")
         if compute_hash(prev, _hashed_fields(ev)) != ev.hash:
-            return VerifyResult(False, checked, ev.id, "hash does not match event content")
+            return result(False, ev.id, "hash does not match event content")
         prev = ev.hash
         checked += 1
-    return VerifyResult(True, checked)
+        last = ev
+    return result(True)

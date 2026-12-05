@@ -75,7 +75,7 @@ TOTP is mandatory for local accounts. The wizard shows a QR code and the **Secre
 3. Select **Verify and continue**.
 
 If the code is rejected ("The code is not valid. Check the time on your device and try again."), check that the
-clock of your phone and of the server are correct. Each code is accepted only once.
+clock of your phone and of the server are correct. Each code is accepted only once, also by other worker processes and after a restart.
 
 After successful verification you are signed in as the administrator and the setup token becomes invalid.
 

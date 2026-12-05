@@ -11,6 +11,7 @@ from datetime import timedelta
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
+import httpcore
 import httpx
 import pytest
 from authkit import age_sessions, events_of, new_client, run_setup, xsrf
@@ -21,7 +22,7 @@ from sqlalchemy import select
 
 from assetra.core import outbound
 from assetra.core.auth import oidc
-from assetra.core.models import Principal
+from assetra.core.models import AuthSource, Principal
 from assetra.core.runtime import Runtime
 
 ISSUER = "https://idp.example.test/realms/corp"
@@ -37,6 +38,7 @@ class FakeIdP:
     codes: dict[str, dict[str, Any]] = field(default_factory=dict)
     token_requests: list[dict[str, Any]] = field(default_factory=list)
     nonce_override: str | None = None
+    omit_auth_time: bool = False
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         url = str(request.url)
@@ -76,6 +78,8 @@ class FakeIdP:
                 "nonce": self.nonce_override or grant["nonce"],
                 **grant["claims"],
             }
+            if self.omit_auth_time:
+                del claims["auth_time"]
             id_token = jwt.encode({"alg": "RS256", "kid": "k1"}, claims, self.key)
             return httpx.Response(
                 200, json={"access_token": "at", "token_type": "Bearer", "id_token": id_token}
@@ -282,12 +286,37 @@ async def test_auth_source_validation_and_ssrf(
     bad = {"id": "entra", "name": "Entra", "preset": "entra", "issuer": ISSUER, "client_id": "x"}
     r = await client.post("/api/v1/admin/auth-sources", json=bad, headers=xsrf(client))
     assert r.status_code == 422
+    # Entra: the tenant segment must be the directory (tenant) ID; domains do not work with v2.0
     r = await client.post(
         "/api/v1/admin/auth-sources",
         json={**bad, "issuer": "https://login.microsoftonline.com/contoso.onmicrosoft.com/v2.0"},
         headers=xsrf(client),
     )
+    assert r.status_code == 422
+    assert r.json()["errors"][0]["field"] == "issuer"
+    assert "use the directory (tenant) ID, a GUID" in r.json()["errors"][0]["message"]
+    r = await client.post(
+        "/api/v1/admin/auth-sources",
+        json={**bad, "issuer": "https://login.microsoftonline.com/3f2504e0-4f89-11d3-9a0c-0305e82c3301/v2.0"},
+        headers=xsrf(client),
+    )
     assert r.status_code == 201 and r.json()["groups_claim"] == "groups"
+    r = await client.patch(
+        "/api/v1/admin/auth-sources/entra",
+        json={"issuer": "https://login.microsoftonline.com/common/v2.0"},
+        headers=xsrf(client),
+    )
+    assert r.status_code == 422 and r.json()["errors"][0]["field"] == "issuer"
+    # rows stored before 1.1 with a domain keep working: only a written issuer/preset is checked
+    async for s in runtime.db.write_session():
+        src = await s.get(AuthSource, "entra")
+        assert src is not None
+        src.config = {**src.config, "issuer": "https://login.microsoftonline.com/contoso.com/v2.0"}
+        await s.commit()
+    r = await client.patch(
+        "/api/v1/admin/auth-sources/entra", json={"name": "Entra (legacy)"}, headers=xsrf(client)
+    )
+    assert r.status_code == 200 and r.json()["issuer"].endswith("/contoso.com/v2.0")
     r = await client.post(
         "/api/v1/admin/auth-sources",
         json={
@@ -331,6 +360,87 @@ async def test_outbound_guard() -> None:
         await outbound.check_url(url)
 
 
+class _FakeStream(httpcore.AsyncNetworkStream):
+    """One canned HTTP/1.1 response; records what was written and the TLS server name."""
+
+    def __init__(self) -> None:
+        self.written = b""
+        self.server_hostname: str | None = None
+        self._response = b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok"
+
+    async def read(self, max_bytes: int, timeout: float | None = None) -> bytes:  # noqa: ASYNC109 (httpcore's interface)
+        out, self._response = self._response, b""
+        return out
+
+    async def write(self, buffer: bytes, timeout: float | None = None) -> None:  # noqa: ASYNC109 (httpcore's interface)
+        self.written += buffer
+
+    async def aclose(self) -> None:
+        pass
+
+    async def start_tls(
+        self,
+        ssl_context: Any,
+        server_hostname: str | None = None,
+        timeout: float | None = None,  # noqa: ASYNC109 (httpcore's interface)
+    ) -> httpcore.AsyncNetworkStream:
+        self.server_hostname = server_hostname
+        return self
+
+    def get_extra_info(self, info: str) -> Any:
+        return None
+
+
+class _FakeBackend(httpcore.AsyncNetworkBackend):
+    def __init__(self) -> None:
+        self.connects: list[tuple[str, int]] = []
+        self.stream = _FakeStream()
+
+    async def connect_tcp(
+        self,
+        host: str,
+        port: int,
+        timeout: float | None = None,  # noqa: ASYNC109 (httpcore's interface)
+        local_address: str | None = None,
+        socket_options: Any = None,
+    ) -> httpcore.AsyncNetworkStream:
+        self.connects.append((host, port))
+        return self.stream
+
+
+async def test_outbound_connections_are_pinned_to_vetted_addresses(monkeypatch: pytest.MonkeyPatch) -> None:
+    answers = {"idp.example.test": ["203.0.113.10"]}
+
+    async def resolve(host: str, port: int) -> list[str]:
+        return answers.get(host, [])
+
+    monkeypatch.setattr(outbound, "resolve", resolve)
+    transport = outbound.guarded_transport()
+    guarded = transport._pool._network_backend
+    assert isinstance(guarded, outbound.GuardedNetworkBackend)
+    fake = _FakeBackend()
+    guarded._inner = fake
+    async with httpx.AsyncClient(transport=transport) as client:
+        r = await client.get("https://idp.example.test/realms/corp")
+    assert r.status_code == 200 and r.text == "ok"
+    # connected to the vetted IP; TLS (SNI, certificate check) and Host still use the hostname
+    assert fake.connects == [("203.0.113.10", 443)]
+    assert fake.stream.server_hostname == "idp.example.test"
+    assert b"Host: idp.example.test\r\n" in fake.stream.written
+
+    # DNS rebinding: the name now resolves to the metadata service; nothing is connected
+    answers["idp.example.test"] = ["169.254.169.254"]
+    fake.connects.clear()
+    async with httpx.AsyncClient(transport=transport) as client:
+        with pytest.raises(httpx.ConnectError, match=r"169\.254\.169\.254"):
+            await client.get("http://idp.example.test/x")
+    assert fake.connects == []
+    with pytest.raises(httpcore.ConnectError):
+        await guarded.connect_tcp("169.254.169.254", 80)
+    with pytest.raises(httpcore.ConnectError):
+        await guarded.connect_unix_socket("/var/run/docker.sock")
+
+
 async def test_oidc_reauth_round_trip(
     app: FastAPI, client: httpx.AsyncClient, runtime: Runtime, idp: FakeIdP
 ) -> None:
@@ -362,3 +472,24 @@ async def test_oidc_reauth_round_trip(
         r = await c.get("/api/v1/auth/oidc/corp/callback", params={"code": code, "state": state})
         assert r.headers["location"] == "/login?error=reauth_mismatch"
         assert (await c.get("/api/v1/meta/me")).json()["id"] == me["id"]
+
+
+async def test_oidc_reauth_needs_auth_time(
+    app: FastAPI, client: httpx.AsyncClient, runtime: Runtime, idp: FakeIdP
+) -> None:
+    await run_setup(client, runtime)
+    await _create_source(client)
+    idp.omit_auth_time = True
+    async with new_client(app) as c:
+        # normal logins do not need auth_time
+        assert (await _oidc_login(c, idp, {"sub": "u-1"})).status_code == 302
+        me = (await c.get("/api/v1/meta/me")).json()
+        await age_sessions(runtime, me["id"], reauth_at=timedelta(minutes=30))
+        stale = (await c.get("/api/v1/meta/me")).json()["reauth_valid_until"]
+        r = await c.get("/api/v1/auth/oidc/corp/login", params={"reauth": 1})
+        code, state = idp.authorize(r.headers["location"], {"sub": "u-1"})
+        r = await c.get("/api/v1/auth/oidc/corp/callback", params={"code": code, "state": state})
+        assert r.headers["location"] == "/login?error=reauth_failed"
+        assert (await c.get("/api/v1/meta/me")).json()["reauth_valid_until"] == stale
+    failed = (await events_of(runtime, action="login_failed"))[-1]
+    assert failed.diff["reason"] == "reauth_failed" and "auth_time" in failed.diff["detail"]

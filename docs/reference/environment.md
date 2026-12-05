@@ -1,7 +1,8 @@
 # Environment variables
 
 Complete list of the environment variables Assetra reads, with defaults and meaning. They configure the process;
-everything else is stored in the database and managed in the admin UI (see [Configuration](../operations/configuration.md)).
+everything else is stored in the database and managed in the admin UI or declared in `assetra.yaml` (see
+[Configuration](../operations/configuration.md)).
 Variables are read once at start, so changes need a restart. Unknown variables are ignored.
 
 ## Assetra
@@ -25,11 +26,14 @@ Variables are read once at start, so changes need a restart. Unknown variables a
 | `ASSETRA_REAUTH_WINDOW_MINUTES` | `10` | How long a login or re-authentication allows sensitive actions (role changes, auth sources, purge, MFA reset) |
 | `ASSETRA_MAX_IMPORT_BYTES` | `20971520` (20 MiB) | Maximum size of an import file. The request limit for `/api/v1/import` is this value plus 1 MiB |
 | `ASSETRA_MIGRATE_ON_START` | `true` | Apply migrations (core, then enabled modules) when the server or a CLI command starts. With `false`, run `assetra migrate` yourself |
+| `ASSETRA_CONFIG_FILE` | unset (feature off) | Path of an `assetra.yaml` that is applied at every start, after the migrations and before requests are served; also the default file of `assetra config validate` and `assetra config apply`. Empty counts as unset. See [Configuration as code](../admin/configuration-as-code.md) |
+| `ASSETRA_CONFIG_STRICT` | `true` | `true`: a file that cannot be read, validated or applied stops the start. `false`: the error is logged and shown on the Settings page, and Assetra starts without applying the file |
 
 Boolean values accept `true`/`false`, `1`/`0`, `yes`/`no`, `on`/`off` (case-insensitive). Integer values are plain
 numbers in the stated unit.
 
-Only `DATABASE_PASSWORD` and `ASSETRA_SECRET_KEY` have `_FILE` variants.
+Only `DATABASE_PASSWORD` and `ASSETRA_SECRET_KEY` have `_FILE` variants. Secrets in `assetra.yaml` are read with
+`${file:/run/secrets/...}` instead (see [Interpolation](../admin/configuration-as-code.md#interpolation)).
 
 ## Set by the image
 

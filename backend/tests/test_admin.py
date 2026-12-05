@@ -12,7 +12,7 @@ import httpx
 import pytest
 from authkit import events_of, login, make_local_user, new_client, run_setup, xsrf
 from fastapi import FastAPI
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 
 from assetra.api.app import create_app
 from assetra.config import Settings
@@ -359,7 +359,12 @@ async def test_audit_list_verify_export_and_tamper_detection(
         await client.get("/api/v1/admin/audit", params={"from": "2026-01-01T00:00:00"})
     ).status_code == 422
 
-    assert (await client.get("/api/v1/admin/audit/verify")).json()["ok"] is True
+    verified = (await client.get("/api/v1/admin/audit/verify")).json()
+    async for s in runtime.db.session():
+        newest = (await s.scalars(select(ChangeEvent).order_by(ChangeEvent.id.desc()).limit(1))).one()
+        total = await s.scalar(select(func.count()).select_from(ChangeEvent))
+    assert verified["ok"] is True and verified["checked"] == total
+    assert (verified["last_id"], verified["last_hash"]) == (newest.id, newest.hash)
 
     r = await client.get("/api/v1/admin/audit/export", params={"format": "json"})
     assert r.status_code == 200 and "attachment" in r.headers["content-disposition"]
@@ -385,8 +390,16 @@ async def test_audit_list_verify_export_and_tamper_detection(
         )
         await s.commit()
     result = (await client.get("/api/v1/admin/audit/verify")).json()
-    assert result == {"ok": False, "checked": 2, "first_bad_id": victim.id, "problem": result["problem"]}
-    assert "hash" in result["problem"]
+    async for s in runtime.db.session():
+        before = (await s.scalars(select(ChangeEvent).order_by(ChangeEvent.id).offset(1).limit(1))).one()
+    assert {k: result[k] for k in ("ok", "checked", "first_bad_id", "last_id", "last_hash")} == {
+        "ok": False,
+        "checked": 2,
+        "first_bad_id": victim.id,
+        "last_id": before.id,
+        "last_hash": before.hash,
+    }
+    assert "hash" in result["problem"] and result["last_at"]
 
 
 def test_formula_cells_are_escaped() -> None:

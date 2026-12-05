@@ -263,11 +263,14 @@ class OrgUnitList(BaseModel):
     items: list[OrgUnitOut]
 
 
+OrgUnitKind = Literal["department", "site", "cost_centre", "team", "company"]
+
+
 class OrgUnitCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     name: str = Field(min_length=1, max_length=200)
-    kind: Literal["department", "site", "cost_centre", "team", "company"] = "department"
+    kind: OrgUnitKind = "department"
     parent_id: str | None = None
 
 
@@ -275,7 +278,7 @@ class OrgUnitPatch(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     name: str | None = Field(None, min_length=1, max_length=200)
-    kind: Literal["department", "site", "cost_centre", "team", "company"] | None = None
+    kind: OrgUnitKind | None = None
     parent_id: str | None = None
 
 

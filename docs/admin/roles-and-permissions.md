@@ -52,7 +52,8 @@ Notes:
 
 ## Custom roles
 
-**Administration → Roles → New role** creates a custom role with:
+**Administration → Roles → New role** creates a custom role with (custom roles can also be declared in
+[`assetra.yaml`](configuration-as-code.md#roles)):
 
 | Field | API field | Rules |
 |---|---|---|
@@ -61,7 +62,8 @@ Notes:
 | Description | `description` | Optional. |
 | Permissions | `permissions` | Known permission strings or wildcards (see below); anything else is refused with `422` ("unknown permission"). |
 
-Editing and deleting a custom role are sensitive actions (re-authentication required). A role cannot be deleted while
+Creating, editing and deleting a custom role are sensitive actions (re-authentication required, so not possible
+with an API token). A role cannot be deleted while
 it is assigned or used in an auth source's role mapping (`409` with `assignments` and `auth_sources`). Changes to a
 role's permissions take effect for every holder at their next request.
 
@@ -80,7 +82,7 @@ curl -X POST "$ASSETRA_URL/api/v1/admin/roles" \
 | `*` | Every permission, including those of modules enabled later. Only holders of `*` can grant it. |
 | `<module>.*` | Every permission of that module: both `<module>:<action>` and `<module>.<resource>:<action>`. `<module>` must be the module part of at least one known permission. |
 
-The module part of a permission is the text before the first `.` or `:`. So in 1.0:
+The module part of a permission is the text before the first `.` or `:`. So in 1.x:
 
 - `isms.*` covers `isms:read`, `isms:write` and `isms:approve` (and future `isms.<resource>:<action>` permissions).
 - `admin.*` covers `admin.auth:manage`, `admin.users:manage`, `admin.roles:manage` and `admin.modules:manage`.
@@ -95,9 +97,13 @@ The module part of a permission is the text before the first `.` or `:`. So in 1
 Granting a wildcard is subject to the [no-escalation rule](#no-escalation) like any other permission: you need
 `*` or the same wildcard yourself; holding all individual permissions of the module is not enough.
 
-The **Roles** page offers the permissions of the catalog as checkboxes and cannot add a `<module>.*` wildcard. Create
-such roles through the API (`POST /api/v1/admin/roles`); the page lists the wildcard under "Other permissions on this
-role:" and keeps it when you save.
+On the **Roles** page, the permissions are grouped by module part (`assets`, `admin`, `history`, ..., `isms`), and
+each group starts with a checkbox for its wildcard, for example `isms.*` "All isms permissions, including ones added
+later" (since 1.1). While a wildcard is ticked, the permissions it covers are shown checked and locked with the hint
+"(covered by isms.*)". When you save, permissions that a ticked wildcard covers are dropped from the role, so the
+role stores `isms.*` rather than `isms.*` plus `isms:read`; untick the wildcard to choose individual permissions
+again. `*` and wildcards of disabled modules have no checkbox: the page lists them under "Other permissions on this
+role:" and keeps them when you save.
 
 Wildcards are allowed in roles, not in token scopes (tokens accept `*` or exact permission keys).
 `GET /api/v1/meta/me` always returns the expanded list of permissions. Wildcards are expanded against the
@@ -192,7 +198,12 @@ principals with `assets.confidential:read` see their values. For everyone else:
 - writing a value is refused (`403`), while sending back `null` for a redacted field is ignored, so saving a form or
   echoing a read response never wipes the stored value;
 - filtering on the field is refused (`422`), free-text search ignores confidential values;
-- history diffs show `{"old": null, "new": null, "redacted": true}`.
+- diffs in the asset history, the [audit log](audit-log.md#confidential-fields) and the audit export show
+  `{"old": null, "new": null, "redacted": true}`.
+
+Removing a confidential field from a type, or changing its sensitivity to anything else, would expose the stored
+values. In the type designer this needs `assets.confidential:read` without a scope in addition to `types:write`;
+otherwise the change is refused with `403`. The Asset manager role therefore cannot downgrade confidential fields.
 
 Among the built-in roles, Security officer, CISO, Auditor and Administrator hold `assets.confidential:read`. See
 [Field types](../reference/field-types.md) for setting the sensitivity in the type designer.

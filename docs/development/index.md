@@ -9,9 +9,9 @@ read [Writing a module](../module-development.md) as well.
 | --- | --- |
 | [Architecture](architecture.md) | Understand the modular monolith, the request flow, layers, events, history, type registry and search |
 | [Local setup](local-setup.md) | Run the backend and the frontend on your machine |
-| [Testing](testing.md) | Run and write backend, frontend and end-to-end tests, and know what CI checks |
+| [Testing](testing.md) | Run and write backend, frontend and end-to-end tests, and know what CI checks (including the OWASP ZAP scan) |
 | [Writing a module](../module-development.md) | Add types, relations, permissions, routes or migrations as a module |
-| [Contributing](contributing.md) | Prepare a pull request: commits, linters, API contract, ADRs, security reports |
+| [Contributing](contributing.md) | Prepare a pull request: commits, linters, API contract, ADRs, security reports; cut a release |
 | [Decision records](adr.md) | Know why things are the way they are |
 
 ## Repository layout

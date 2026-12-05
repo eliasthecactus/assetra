@@ -47,12 +47,15 @@ PRESETS: dict[str, dict[str, Any]] = {
     "generic": {"scopes": ["openid", "profile", "email"], "groups_claim": "groups"},
 }
 
-# Tests inject an httpx transport (fake IdP); production uses the default network transport.
+# Tests inject an httpx transport (fake IdP); production connects through the SSRF-guarded transport,
+# which pins every connection to addresses that passed the check (no DNS rebinding between check and use).
 transport: httpx.AsyncBaseTransport | None = None
 
 
 def http_client() -> httpx.AsyncClient:
-    return httpx.AsyncClient(transport=transport, timeout=10.0, follow_redirects=False)
+    return httpx.AsyncClient(
+        transport=transport or outbound.guarded_transport(), timeout=10.0, follow_redirects=False
+    )
 
 
 async def _guard(url: str, code: str) -> None:
@@ -441,8 +444,18 @@ async def complete_login(
     )
     claims = await validate_id_token(meta, cfg, str(tokens["id_token"]), nonce=str(state["n"]))
     reauth = bool(state.get("reauth"))
-    if reauth and "auth_time" in claims and time.time() - float(claims["auth_time"]) > REAUTH_MAX_AGE:
-        raise OidcError("reauth_failed", "identity provider did not re-authenticate the user")
+    if reauth:
+        # max_age=0 asks the IdP for a fresh login; only auth_time proves that it happened.
+        try:
+            auth_time = float(claims["auth_time"])
+        except (KeyError, TypeError, ValueError):
+            raise OidcError(
+                "reauth_failed",
+                "the identity provider sent no auth_time claim, so the re-authentication cannot be verified; "
+                "configure it to include auth_time in ID tokens and to honour max_age",
+            ) from None
+        if time.time() - auth_time > REAUTH_MAX_AGE:
+            raise OidcError("reauth_failed", "identity provider did not re-authenticate the user")
     info = await _userinfo(meta, tokens.get("access_token"), str(claims["sub"]))
     merged = {**info, **claims}
 

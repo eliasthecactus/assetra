@@ -9,9 +9,11 @@ import httpx
 import pytest
 from assetkit import API, create, install_types, make_org_unit, make_principal, patch, use, user_ctx
 from fastapi import FastAPI
+from sqlalchemy import delete
 
 from assetra.core import history
 from assetra.core.db import utcnow
+from assetra.core.models import Asset
 from assetra.core.rbac import AuthContext
 from assetra.core.runtime import Runtime
 
@@ -328,3 +330,38 @@ async def test_location_type_statuses(api: httpx.AsyncClient) -> None:
         json={"type_key": "location", "name": "x", "status": "in_use", "attributes": {"site": "x"}},
     )
     assert r.status_code == 422
+
+
+async def test_audit_log_redacts_confidential_values(
+    api: httpx.AsyncClient, app: FastAPI, runtime: Runtime, admin_ctx: AuthContext
+) -> None:
+    box = await create(api, type_key="appliance", name="box", attributes={"admin_note": "pin 1234"})
+    assert (await patch(api, box, name="box-2", attributes={"admin_note": "pin 5678"})).status_code == 200
+
+    async def audit_texts(perms: set[str]) -> tuple[list[dict[str, Any]], str, str]:
+        use(app, user_ctx(await make_principal(runtime, "Auditor"), perms))
+        listed = (await api.get(f"{API}/admin/audit", params={"entity_type": "asset"})).json()["items"]
+        exported = (await api.get(f"{API}/admin/audit/export", params={"format": "json"})).text
+        csv_text = (await api.get(f"{API}/admin/audit/export", params={"format": "csv"})).text
+        return [e["diff"] for e in listed], exported, csv_text
+
+    diffs, exported, csv_text = await audit_texts({"audit:read", "audit:export"})
+    assert diffs and all(
+        d["attributes.admin_note"] == {"old": None, "new": None, "redacted": True} for d in diffs
+    )
+    assert any(d.get("name") == {"old": "box", "new": "box-2"} for d in diffs)
+    assert "pin " not in exported and "pin " not in csv_text and "box-2" in exported
+
+    diffs, exported, csv_text = await audit_texts({"audit:read", "audit:export", "assets.confidential:read"})
+    assert {d["attributes.admin_note"]["new"] for d in diffs} == {"pin 1234", "pin 5678"}
+    assert "pin 5678" in exported and "pin 5678" in csv_text
+
+    # the asset row is gone (purged): values of fields confidential in any type stay hidden
+    async for s in runtime.db.write_session():
+        await s.execute(delete(Asset).where(Asset.id == box["id"]))
+        await s.commit()
+    diffs, exported, _ = await audit_texts({"audit:read", "audit:export"})
+    assert all(d["attributes.admin_note"].get("redacted") for d in diffs) and "pin " not in exported
+    # stored rows and the hash chain are untouched
+    use(app, admin_ctx)
+    assert (await api.get(f"{API}/admin/audit/verify")).json()["ok"] is True

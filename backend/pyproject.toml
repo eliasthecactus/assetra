@@ -1,6 +1,6 @@
 [project]
 name = "assetra"
-version = "1.0.1"
+version = "1.1.0"
 description = "Self-hosted, modular asset inventory and CMDB for IT and security teams"
 readme = "README.md"
 requires-python = ">=3.13"

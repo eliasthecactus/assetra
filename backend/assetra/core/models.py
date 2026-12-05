@@ -6,6 +6,7 @@ from datetime import datetime
 from typing import Any
 
 from sqlalchemy import (
+    BigInteger,
     Boolean,
     ForeignKey,
     Index,
@@ -50,6 +51,8 @@ class Principal(Base):
     password_hash: Mapped[str | None] = mapped_column(String(255))
     totp_secret_enc: Mapped[str | None] = mapped_column(Text)  # AES-GCM encrypted
     totp_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Last accepted TOTP time step: a code (or an older one) is accepted only once, in every worker.
+    totp_last_step: Mapped[int | None] = mapped_column(BigInteger, default=None)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     is_break_glass: Mapped[bool] = mapped_column(Boolean, default=False)
     failed_logins: Mapped[int] = mapped_column(Integer, default=0)

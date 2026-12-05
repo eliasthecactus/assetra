@@ -129,6 +129,10 @@ Keycloak group removes the Assetra role at their next sign-in.
 2. Check your roles on the profile page or with `GET /api/v1/meta/me` (source `idp:keycloak`).
 3. In **Administration → Audit log** filter by entity type `auth` and look for `user_provisioned`, `roles_mapped` and
    `login`.
+4. Trigger a sensitive action (for example change a user flag in **Administration → Users**) and complete
+   **Confirm your identity**. Assetra accepts the re-authentication only if the ID token contains `auth_time`
+   (see [re-authentication](authentication.md#re-authentication-for-sensitive-actions)). If it ends with
+   `reauth_failed`, configure Keycloak to include `auth_time` in ID tokens and to honour `max_age`.
 
 Users are matched by the Keycloak user ID (`sub`), so renaming a user in Keycloak keeps the Assetra account. Moving
 users to another realm creates new accounts.
@@ -140,5 +144,6 @@ users to another realm creates new accounts.
 | Keycloak shows "Invalid parameter: redirect_uri" | **Valid redirect URIs** does not contain `<base URL>/api/v1/auth/oidc/<identifier>/callback`. |
 | `discovery_failed` | Wrong realm name, `/auth` prefix missing or superfluous, or no network access. |
 | `token_exchange_failed` | Wrong client secret or **Client authentication** is off. |
+| `reauth_failed` when confirming your identity | The ID token has no `auth_time`, or the sign-in was older than 5 minutes. |
 | Signed in, but no roles | The mapper is missing or has **Add to ID token** off, or the values differ (full path vs. name). Check `roles_mapped` in the audit log. |
 | No email address on the user | The user's email is not verified in Keycloak (`email_verified: false`); Assetra ignores unverified addresses. |

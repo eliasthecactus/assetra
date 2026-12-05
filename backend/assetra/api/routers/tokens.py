@@ -44,6 +44,10 @@ async def tokens_list(ctx: TokenCtx, db: Session) -> dict[str, Any]:
 
 @router.post("", response_model=TokenCreated, status_code=201, operation_id="tokens_create")
 async def tokens_create(body: TokenCreate, ctx: TokenCtx, db: WriteSession, rt: Rt) -> dict[str, Any]:
+    if ctx.token_id is not None or ctx.session_id is None:
+        raise Forbidden(
+            "personal tokens can only be created from an interactive session; tokens cannot create tokens"
+        )
     owner = await db.get(Principal, ctx.principal_id) if ctx.principal_id else None
     if owner is None or owner.kind != "user":
         raise ValidationFailed("personal tokens belong to users; use service accounts for automation")

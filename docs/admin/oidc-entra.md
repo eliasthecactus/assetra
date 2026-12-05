@@ -100,9 +100,16 @@ Open **Administration → Auth sources → New auth source** and fill in:
     `example.onmicrosoft.com` is refused with "Enter the Directory (tenant) ID as a GUID (32 hexadecimal digits in
     the form 8-4-4-4-12), not as a domain.", and the issuer must have exactly the form
     `https://login.microsoftonline.com/<tenant GUID>/v2.0` ("For Entra ID the issuer must be
-    https://login.microsoftonline.com/<tenant GUID>/v2.0."). The API checks the form of the issuer URL (`422` for
-    anything else) but still accepts a domain in place of the GUID; such a source then fails the connection test
-    and every sign-in with `discovery_failed`.
+    https://login.microsoftonline.com/<tenant GUID>/v2.0."). Since 1.1 the API enforces the same rule: creating
+    an Entra ID source, or changing the issuer or provider of one, with anything but a tenant GUID in the issuer is
+    refused with `422` on the field `issuer` ("use the directory (tenant) ID, a GUID; domains do not work with the
+    v2.0 issuer"). The same applies to sources declared in [`assetra.yaml`](configuration-as-code.md).
+
+!!! note "Sources saved with a domain before 1.1"
+    The rule is checked only when the issuer or the provider is written. A source stored earlier with a domain in
+    the issuer is left as it is, and other fields (name, client secret, role mapping, ...) can still be changed. It
+    cannot sign anyone in, though (`discovery_failed`), so replace the domain with the tenant GUID the next time you
+    edit it.
 
 Save, then click **Test connection**. "Discovery document loaded. Issuer: ..." confirms that Assetra reaches Entra ID
 and that the issuer matches. The test does not check the client ID or the secret.
@@ -151,13 +158,21 @@ Add one **Role mapping** rule per group or app role. The **Value** must match th
 The mapping is re-evaluated at every sign-in: removing a user from the group or app role removes the Assetra role at
 their next sign-in. You can only map roles whose permissions you hold yourself.
 
+### Re-authentication needs `auth_time`
+
+Sensitive actions ask OIDC users to sign in again, and Assetra accepts that only if the ID token carries the
+`auth_time` claim (see [re-authentication](authentication.md#re-authentication-for-sensitive-actions)). In the app
+registration open **Token configuration → Add optional claim**, choose the token type **ID** and add `auth_time`.
+
 ## 5. Test
 
 1. Open Assetra in a private browser window and click **Sign in with Microsoft Entra ID**.
 2. After sign-in, open your profile, or call `GET /api/v1/meta/me`, and check `roles` (source `idp:entra`).
 3. In **Administration → Audit log** filter by entity type `auth`: you should see `user_provisioned` (first sign-in),
    `roles_mapped` and `login`.
-4. Once at least one Entra ID account has the **Administrator** role, consider restricting local sign-in to
+4. Trigger a sensitive action (for example open **Administration → Users** and change a flag) and complete
+   **Confirm your identity**. If it ends with `reauth_failed`, the ID token lacks `auth_time`.
+5. Once at least one Entra ID account has the **Administrator** role, consider restricting local sign-in to
    [break-glass accounts](authentication.md#break-glass-accounts-and-the-local-sign-in-policy).
 
 ## Troubleshooting
@@ -168,5 +183,6 @@ their next sign-in. You can only map roles whose permissions you hold yourself.
 | `discovery_failed` | Issuer uses a domain instead of the tenant ID, a typo in the tenant, or no outbound access to `login.microsoftonline.com`. |
 | `token_exchange_failed` | Wrong or expired client secret, or the secret ID was pasted instead of the value. |
 | Signed in, but no roles | The `groups` / `roles` claim is missing (no groups claim configured, group overage, user not assigned to the app role) or the rule value is a group name instead of the object ID. Check `roles_mapped` in the audit log. |
+| `reauth_failed` when confirming your identity | The ID token has no `auth_time` (add the optional claim, see above), or the sign-in was older than 5 minutes. |
 | `idp_error` | Entra ID refused the user, for example because **Assignment required** is on and the user is not assigned. |
 | Every user appears as new after a change | The app registration was replaced or the tenant changed. Entra ID's `sub` is specific to each application. |

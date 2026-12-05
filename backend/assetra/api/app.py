@@ -109,6 +109,14 @@ def create_app(settings: Settings | None = None, modules: ModuleManager | None =
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         rt = await start_runtime(settings, installed)
+        try:
+            from assetra.config_as_code import apply_at_startup
+
+            await apply_at_startup(rt)  # assetra.yaml (ASSETRA_CONFIG_FILE), before serving requests
+        except BaseException:
+            events.bus.clear()
+            await rt.db.dispose()
+            raise
         app.state.runtime = rt
         try:
             yield

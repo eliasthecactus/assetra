@@ -1,7 +1,7 @@
 # Contributing
 
 This page describes how changes get into Assetra: how to structure commits, which checks must pass, how API changes
-are made contract-first, when to write a decision record and how to report security problems. Assetra is in active
+are made contract-first, when to write a decision record, how a release is cut and how to report security problems. Assetra is in active
 development, so open an issue to discuss larger changes before you invest a lot of work.
 
 ## Workflow
@@ -10,7 +10,8 @@ development, so open an issue to discuss larger changes before you invest a lot 
 2. Set up your environment as described in [Local setup](local-setup.md).
 3. Make the change with tests (see [Testing](testing.md)); keep pull requests focused on one topic.
 4. Run the checks listed below locally.
-5. Open a pull request against `main`. CI must be green before it is merged.
+5. Open a pull request against `main`. CI must be green before it is merged (see
+   [Continuous integration](testing.md#continuous-integration)).
 
 ## Commit messages
 
@@ -111,6 +112,42 @@ accepted ADR: supersede it with a new one and update the old status (`superseded
 User-visible changes need documentation in the same pull request: the relevant pages under `docs/`, the API
 contract for API changes and the [environment variable reference](../reference/environment.md) for new variables.
 Build the site with `mkdocs build --strict` before pushing (see [Testing](testing.md#continuous-integration)).
+
+## Cutting a release
+
+Releases are cut from `main` by pushing an annotated version tag; CI does the rest. The application version lives in
+three files that must agree, and `CHANGELOG.md` (format [Keep a Changelog](https://keepachangelog.com/en/1.1.0/))
+must have a section for it. The `version` job checks both on every push and pull request, and on a tag also that the
+tag matches (`.github/scripts/release.py check`).
+
+- [ ] Bump the version (semantic versioning, `X.Y.Z` without `v`) in all three places:
+      `backend/pyproject.toml` (`version`), `backend/assetra/__init__.py` (`__version__`) and
+      `frontend/package.json` (`version`). Refresh the lock files that carry the version
+      (`cd backend && uv lock`, `cd frontend && npm install --package-lock-only`).
+- [ ] Add the section to `CHANGELOG.md`: a heading `## [X.Y.Z] - YYYY-MM-DD` with the release date, followed by
+      `### Added`, `### Changed`, `### Fixed`, ... as needed (move the entries from `## [Unreleased]` if there is
+      one). The section becomes the body of the GitHub release, so write it for users.
+- [ ] Update the documentation for user-visible changes (image tags in `deploy/` and the docs, new variables,
+      changed behaviour).
+- [ ] Commit (`chore(release): X.Y.Z`), push to `main` (or merge the pull request) and wait until CI is green.
+- [ ] Tag that commit with an annotated tag and push the tag:
+
+    ```bash
+    git tag -a vX.Y.Z -m "Assetra X.Y.Z"
+    git push origin vX.Y.Z
+    ```
+
+Everything else is automatic. For the tag, CI runs all jobs again and then:
+
+1. builds the image for `linux/amd64` and `linux/arm64`, pushes it to `ghcr.io/eliasthecactus/assetra` as `X.Y.Z`,
+   `X.Y` and the commit SHA, signs it with cosign and attaches the SBOM as an attestation;
+2. creates the GitHub release **Assetra X.Y.Z** with notes generated from the `CHANGELOG.md` section, the image and
+   `cosign verify` details and a link to the full changelog since the previous version, and attaches the SBOM
+   (`assetra-X.Y.Z-sbom.cdx.json`).
+
+If the `version` job fails on the tag ("tag vX.Y.Z does not match version ..." or "CHANGELOG.md has no ... section"),
+delete the tag (`git push --delete origin vX.Y.Z`, `git tag -d vX.Y.Z`), fix the files on `main` and tag again. Preview
+the release notes locally with `python3 .github/scripts/release.py notes X.Y.Z`.
 
 ## Reporting security issues
 

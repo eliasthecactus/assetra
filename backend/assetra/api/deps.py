@@ -107,6 +107,17 @@ def require(*perms: str) -> Callable[..., Coroutine[Any, Any, AuthContext]]:
     return dep
 
 
+def require_any(*perms: str) -> Callable[..., Coroutine[Any, Any, AuthContext]]:
+    """Dependency: caller must hold at least one permission in ``perms`` (in at least some scope)."""
+
+    async def dep(ctx: CurrentUser) -> AuthContext:
+        if not any(ctx.has(p) for p in perms):
+            raise Forbidden(f"missing permission: one of {', '.join(perms)}", missing=list(perms))
+        return ctx
+
+    return dep
+
+
 def module_gate(module_id: str) -> Callable[[Request], None]:
     """Router-level dependency: a disabled module's routes answer 404."""
 

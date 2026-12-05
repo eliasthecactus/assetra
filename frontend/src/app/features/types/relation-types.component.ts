@@ -17,6 +17,7 @@ import { Session } from '../../core/auth/session.service';
 import { Catalog } from '../../core/catalog.service';
 import { I18n, TranslatePipe } from '../../core/i18n/i18n.service';
 import { fieldErrors, problemMessage, problemOf } from '../../core/problem';
+import { ManagedBadgeComponent, ManagedWarningComponent } from '../../ui/config/managed-badge.component';
 import { KEY_PATTERN } from './type-model';
 
 interface RelationDraft {
@@ -57,6 +58,8 @@ function emptyRelation(): RelationDraft {
     TagModule,
     CanDirective,
     TranslatePipe,
+    ManagedBadgeComponent,
+    ManagedWarningComponent,
   ],
   templateUrl: './relation-types.component.html',
 })

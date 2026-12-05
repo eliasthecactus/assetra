@@ -99,7 +99,7 @@ class ChangeEvent(BaseModel):
     at: UtcDatetime
 
     @classmethod
-    def from_row(cls, ev: ChangeEventRow) -> ChangeEvent:
+    def from_row(cls, ev: ChangeEventRow, diff: dict[str, Any] | None = None) -> ChangeEvent:
         return cls(
             id=ev.id,
             entity_type=ev.entity_type,
@@ -110,7 +110,7 @@ class ChangeEvent(BaseModel):
             source=ev.source,
             action=ev.action,
             severity="high" if ev.severity == "high" else "info",
-            diff=ev.diff or {},
+            diff=(ev.diff or {}) if diff is None else diff,
             reason=ev.reason,
             at=ev.at,
         )

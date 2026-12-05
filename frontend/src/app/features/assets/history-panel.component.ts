@@ -6,6 +6,7 @@ import { AssetsApi } from '../../api/assets.api';
 import { ChangeEvent } from '../../api/models';
 import { I18n, TranslatePipe } from '../../core/i18n/i18n.service';
 import { DiffViewComponent } from '../admin/diff-view.component';
+import { changeRequestSummary, historyActionKey, LoweredDimension } from './history-summary';
 
 /** Change history of an asset (newest first) with diffs, paged by cursor. */
 @Component({
@@ -18,9 +19,10 @@ import { DiffViewComponent } from '../admin/diff-view.component';
       }
       <ol class="timeline">
         @for (e of events(); track e.id) {
-          <li>
+          @let cr = changeRequest(e);
+          <li [attr.data-entity]="e.entity_type" [attr.data-action]="e.action">
             <div class="head">
-              <strong>{{ actionLabel(e.action) }}</strong>
+              <strong>{{ actionLabel(e) }}</strong>
               @if (e.severity === 'high') {
                 <p-tag severity="danger" [value]="'assets.history.high' | t" />
               }
@@ -29,10 +31,30 @@ import { DiffViewComponent } from '../admin/diff-view.component';
                 {{ e.actor_name }} · {{ sourceLabel(e.source) }}
               </span>
             </div>
-            @if (e.reason) {
-              <p class="small reason">{{ 'common.reason' | t }}: {{ e.reason }}</p>
+            @if (cr) {
+              <div class="small cr-summary" data-testid="history-change-request">
+                @if (cr.lowered.length) {
+                  <p class="reason">
+                    {{ 'assets.history.lowers' | t }}: {{ loweredText(cr.lowered) }}
+                    @if (cr.override) {
+                      ({{ 'assets.history.overrideRequested' | t }})
+                    }
+                  </p>
+                }
+                @if (cr.comment) {
+                  <p class="reason">{{ cr.commentLabel | t }}: {{ cr.comment }}</p>
+                }
+                <details>
+                  <summary class="muted">{{ 'assets.history.details' | t }}</summary>
+                  <app-diff-view [diff]="e.diff" />
+                </details>
+              </div>
+            } @else {
+              @if (e.reason) {
+                <p class="small reason">{{ 'common.reason' | t }}: {{ e.reason }}</p>
+              }
+              <app-diff-view [diff]="e.diff" />
             }
-            <app-diff-view [diff]="e.diff" />
           </li>
         } @empty {
           @if (!loading()) {
@@ -79,6 +101,9 @@ import { DiffViewComponent } from '../admin/diff-view.component';
     }
     .reason {
       margin: 0.25rem 0;
+    }
+    .cr-summary details summary {
+      cursor: pointer;
     }
   `,
 })
@@ -128,8 +153,18 @@ export class HistoryPanelComponent {
     void this.load(this.assetId(), this.next());
   }
 
-  protected actionLabel(action: string): string {
-    return this.i18n.tOr(`assets.history.actions.${action.replace(/\./g, '_')}`, action);
+  protected actionLabel(e: ChangeEvent): string {
+    return this.i18n.tOr(historyActionKey(e), e.action);
+  }
+
+  protected changeRequest(e: ChangeEvent) {
+    return changeRequestSummary(e);
+  }
+
+  /** "Confidentiality 4 → 2, Integrity 3 → –" */
+  protected loweredText(lowered: LoweredDimension[]): string {
+    const level = (v: number | null) => (v === null ? '–' : String(v));
+    return lowered.map((l) => `${this.i18n.t(`isms.${l.dimension}`)} ${level(l.old)} → ${level(l.new)}`).join(', ');
   }
 
   protected sourceLabel(source: string): string {

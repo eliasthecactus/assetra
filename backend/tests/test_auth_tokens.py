@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import hashlib
+from datetime import timedelta
 
 import httpx
-from authkit import login, make_local_user, new_client, run_setup, xsrf
+from authkit import ADMIN_PASSWORD, age_sessions, code, login, make_local_user, new_client, run_setup, xsrf
 from fastapi import FastAPI
 from sqlalchemy import delete, select
 
@@ -73,13 +74,14 @@ async def test_personal_token_scopes_intersect_current_grants(app: FastAPI, runt
     async with new_client(app) as api:
         me = (await api.get("/api/v1/meta/me", headers=bearer(token))).json()
         assert set(me["permissions"]) == {"assets:read", "assets:write", "tokens:manage"}
-        # bearer clients need no CSRF header
+        # tokens cannot create tokens (a leaked token must not mint longer-lived ones)
         r = await api.post(
             "/api/v1/tokens",
             json={"name": "nested", "scopes": ["assets:read"], "expires_in_days": 1},
             headers=bearer(token),
         )
-        assert r.status_code == 201
+        assert r.status_code == 403 and "interactive session" in r.json()["detail"]
+        assert len((await api.get("/api/v1/tokens", headers=bearer(token))).json()["items"]) == 1
 
         # rights shrink with the owner's grants: contributor → viewer
         async for s in runtime.db.write_session():
@@ -143,10 +145,53 @@ async def test_token_callers_cannot_pass_reauth(
     async with new_client(app) as api:
         r = await api.patch("/api/v1/admin/settings", json={"local_login": "all"}, headers=bearer(token))
         assert r.status_code == 200  # unchanged value: nothing sensitive happens
-        r = await api.post("/api/v1/admin/roles", json={"key": "r1", "name": "R1"}, headers=bearer(token))
+        r = await client.post("/api/v1/admin/roles", json={"key": "r1", "name": "R1"}, headers=xsrf(client))
         assert r.status_code == 201
-        r = await api.delete("/api/v1/admin/roles/r1", headers=bearer(token))
-        assert r.status_code == 403 and r.json()["type"].endswith("/reauth-required")
+        sa = (
+            await client.post(
+                "/api/v1/admin/service-accounts", json={"display_name": "Bot"}, headers=xsrf(client)
+            )
+        ).json()
+        token_body = {"name": "t", "scopes": ["assets:read"], "expires_in_days": 1}
+        for method, url, body in [
+            ("POST", "/api/v1/admin/roles", {"key": "r2", "name": "R2"}),
+            ("PATCH", "/api/v1/admin/roles/r1", {"permissions": ["assets:read"]}),
+            ("DELETE", "/api/v1/admin/roles/r1", None),
+            ("POST", "/api/v1/admin/service-accounts", {"display_name": "Bot 2"}),
+            ("POST", f"/api/v1/admin/service-accounts/{sa['id']}/tokens", token_body),
+        ]:
+            r = await api.request(method, url, json=body, headers=bearer(token))
+            assert r.status_code == 403 and r.json()["type"].endswith("/reauth-required"), (method, url)
+            assert r.json()["reauth_url"] is None
+
+
+async def test_role_and_service_account_creation_need_recent_reauth(
+    client: httpx.AsyncClient, runtime: Runtime
+) -> None:
+    admin = await run_setup(client, runtime)
+    sa = (
+        await client.post(
+            "/api/v1/admin/service-accounts", json={"display_name": "Bot"}, headers=xsrf(client)
+        )
+    ).json()
+    await age_sessions(runtime, admin.id, reauth_at=timedelta(minutes=11))
+    token_body = {"name": "t", "scopes": ["assets:read"], "expires_in_days": 1}
+    for url, body in [
+        ("/api/v1/admin/roles", {"key": "r1", "name": "R1"}),
+        ("/api/v1/admin/service-accounts", {"display_name": "Bot 2"}),
+        (f"/api/v1/admin/service-accounts/{sa['id']}/tokens", token_body),
+    ]:
+        r = await client.post(url, json=body, headers=xsrf(client))
+        assert r.status_code == 403 and r.json()["type"].endswith("/reauth-required"), url
+        assert r.json()["reauth_url"] == "/api/v1/auth/reauth"
+    r = await client.post(
+        "/api/v1/auth/reauth",
+        json={"password": ADMIN_PASSWORD, "code": code(admin.secret)},
+        headers=xsrf(client),
+    )
+    assert r.status_code == 204, r.text
+    r = await client.post("/api/v1/admin/roles", json={"key": "r1", "name": "R1"}, headers=xsrf(client))
+    assert r.status_code == 201
 
 
 async def test_rate_limit_per_token(client: httpx.AsyncClient, runtime: Runtime, app: FastAPI) -> None:

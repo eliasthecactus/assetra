@@ -77,11 +77,12 @@ from an identity provider have no TOTP in Assetra; their MFA is managed in the i
 ### "invalid username, password or code" for a correct password
 
 The message is deliberately the same for every failure. The audit log (**Administration > Audit log**, action
-`login_failed`) records the real reason, for example `bad_password`, `bad_code`, `unknown_user`, `inactive`,
-`local_login_disabled` or `mfa_secret_unreadable`. Common causes:
+`login_failed`) records the real reason, for example `bad_password`, `bad_code`, `code_reused`, `unknown_user`,
+`inactive`, `local_login_disabled` or `mfa_secret_unreadable`. Common causes:
 
 - **Clock drift**: TOTP accepts one 30-second step either way. Check the time on the server and the phone.
-- **Code reuse**: each code is accepted only once; wait for the next one.
+- **Code reuse** (`code_reused`): each code is accepted only once, also across worker processes and restarts, and
+  after a code was used an older code from the drift window is refused too; wait for the next one.
 - **`mfa_secret_unreadable`**: the secret key changed, see [Secret key lost or changed](#secret-key-lost-or-changed).
 - **`local_login_disabled`**: local login is set to `break_glass_only` and the account is not a break-glass account.
 
@@ -153,6 +154,15 @@ reachable from the `assetra` container.
 A migration failed, or the configuration is invalid. Read the first error in `docker compose logs assetra`. For a
 failed migration, restore the pre-upgrade backup with the previous image (see
 [Rollback expectations](upgrades.md#rollback-expectations)) and report the error.
+
+### "... assetra.yaml is invalid" and "Assetra refuses to start"
+
+`ASSETRA_CONFIG_FILE` is set and the file could not be read, validated or applied; in strict mode (the default) that
+stops the start. The lines after "is invalid:" name the YAML path of each problem, for example
+`roles[0].permissions: unknown permission 'nope:read'`. Nothing of the file was applied. Fix the file and restart, or
+set `ASSETRA_CONFIG_STRICT=false` to start without it while you investigate. While the server is down, check the
+file with a one-off container: `docker compose run --rm assetra config validate`. See
+[Configuration as code](../admin/configuration-as-code.md#troubleshooting).
 
 ### "ASSETRA_TRUSTED_PROXIES: '...' is not an IP address or CIDR"
 

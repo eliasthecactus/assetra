@@ -7,18 +7,31 @@ import { MessageModule } from 'primeng/message';
 import { SelectModule } from 'primeng/select';
 import { AdminApi } from '../../api/admin.api';
 import { AdminSettings, LocalLoginPolicy } from '../../api/models';
+import { ConfigStatusService } from '../../core/config-status.service';
 import { I18n, TranslatePipe } from '../../core/i18n/i18n.service';
 import { fieldErrors, problemMessage, problemOf } from '../../core/problem';
+import { ConfigStatusPanelComponent } from '../../ui/config/config-status-panel.component';
+import { ManagedBadgeComponent } from '../../ui/config/managed-badge.component';
 
-/** Instance settings: base URL, local login policy and session lifetimes. */
+/** Instance settings: base URL, local login policy and session lifetimes, plus the config-as-code status. */
 @Component({
   selector: 'app-admin-settings-page',
-  imports: [FormsModule, ButtonModule, InputTextModule, MessageModule, SelectModule, TranslatePipe],
+  imports: [
+    FormsModule,
+    ButtonModule,
+    InputTextModule,
+    MessageModule,
+    SelectModule,
+    TranslatePipe,
+    ConfigStatusPanelComponent,
+    ManagedBadgeComponent,
+  ],
   template: `
     <section class="page">
       <header class="page-header">
         <div class="title"><h1>{{ 'admin.settings.title' | t }}</h1></div>
       </header>
+      <app-config-status-panel />
       @if (loadError()) {
         <p-message severity="error" [text]="loadError()!" />
       } @else if (!original()) {
@@ -27,7 +40,10 @@ import { fieldErrors, problemMessage, problemOf } from '../../core/problem';
         <form class="panel stack" (ngSubmit)="save()" novalidate>
           <div class="form-grid">
             <div class="field wide">
-              <label for="set-base-url" class="required">{{ 'admin.settings.baseUrl' | t }}</label>
+              <span class="label-row">
+                <label for="set-base-url" class="required">{{ 'admin.settings.baseUrl' | t }}</label>
+                <app-managed-badge kind="settings" key="base_url" />
+              </span>
               <input
                 id="set-base-url"
                 name="base_url"
@@ -43,7 +59,10 @@ import { fieldErrors, problemMessage, problemOf } from '../../core/problem';
               <span class="help" id="set-base-url-help">{{ errors()['base_url'] || ('admin.settings.baseUrlHelp' | t) }}</span>
             </div>
             <div class="field">
-              <label for="set-local-login">{{ 'admin.settings.localLogin' | t }}</label>
+              <span class="label-row">
+                <label for="set-local-login">{{ 'admin.settings.localLogin' | t }}</label>
+                <app-managed-badge kind="settings" key="local_login" />
+              </span>
               <p-select
                 inputId="set-local-login"
                 name="local_login"
@@ -57,7 +76,10 @@ import { fieldErrors, problemMessage, problemOf } from '../../core/problem';
               <span class="help">{{ 'admin.settings.localLoginHelp' | t }}</span>
             </div>
             <div class="field">
-              <label for="set-idle">{{ 'admin.settings.idleMinutes' | t }}</label>
+              <span class="label-row">
+                <label for="set-idle">{{ 'admin.settings.idleMinutes' | t }}</label>
+                <app-managed-badge kind="settings" key="session_idle_minutes" />
+              </span>
               <input
                 id="set-idle"
                 name="idle"
@@ -73,7 +95,10 @@ import { fieldErrors, problemMessage, problemOf } from '../../core/problem';
               }
             </div>
             <div class="field">
-              <label for="set-absolute">{{ 'admin.settings.absoluteHours' | t }}</label>
+              <span class="label-row">
+                <label for="set-absolute">{{ 'admin.settings.absoluteHours' | t }}</label>
+                <app-managed-badge kind="settings" key="session_absolute_hours" />
+              </span>
               <input
                 id="set-absolute"
                 name="absolute"
@@ -103,11 +128,28 @@ import { fieldErrors, problemMessage, problemOf } from '../../core/problem';
       }
     </section>
   `,
+  styles: `
+    .label-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.25rem;
+      label {
+        font-weight: 500;
+        font-size: 0.875rem;
+      }
+    }
+    app-config-status-panel {
+      display: block;
+      margin-bottom: 1rem;
+    }
+  `,
 })
 export class SettingsPage implements OnInit {
   private readonly admin = inject(AdminApi);
   private readonly i18n = inject(I18n);
   private readonly toast = inject(MessageService);
+  private readonly config = inject(ConfigStatusService);
 
   protected readonly original = signal<AdminSettings | null>(null);
   protected draft: AdminSettings = {
@@ -128,6 +170,7 @@ export class SettingsPage implements OnInit {
   });
 
   async ngOnInit(): Promise<void> {
+    void this.config.load();
     try {
       this.original.set(await this.admin.settings());
       this.reset();

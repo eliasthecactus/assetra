@@ -249,6 +249,37 @@ async def test_import_id_mapping_matches_only(api: httpx.AsyncClient) -> None:
     assert "0190f0b4-0000-7000-8000-000000000000" not in ids and other["id"] not in ids
 
 
+async def test_import_never_matches_assets_outside_read_scope(
+    api: httpx.AsyncClient, app: FastAPI, runtime: Runtime, admin_ctx: AuthContext
+) -> None:
+    it = await make_org_unit(runtime, "IT")
+    hr = await make_org_unit(runtime, "HR")
+    hidden = await create(api, type_key="appliance", name="fw-1", org_unit_id=hr, attributes={"serial": "S1"})
+    uid = await make_principal(runtime, "Importer")
+    use(app, user_ctx(uid, {"assets:read", "assets:write", "assets:import"}, {"org_units": [it]}))
+    records = json.dumps([{"name": "fw-1", "org_unit": "IT"}]).encode()
+    for dry_run in (True, False):
+        r = await do_import(
+            api, records, "x.json", type_key="appliance", mode="upsert", match_on="name", dry_run=dry_run
+        )
+        assert r.status_code == 200, r.text
+        result = r.json()
+        assert (result["created"], result["updated"], result["failed"]) == (1, 0, 0), result
+    # an id outside the read scope is answered like an id that does not exist
+    mapping = {"Asset ID": "id", "Label": "name"}
+    content = csv_file(
+        [["Asset ID", "Label"], [hidden["id"], "renamed"], ["0190f0b4-0000-7000-8000-000000000000", "x"]]
+    )
+    result = (await do_import(api, content, type_key="appliance", mapping=mapping, match_on="id")).json()
+    assert result["failed"] == 2, result
+    hidden_err, ghost_err = result["errors"]
+    assert (hidden_err["field"], hidden_err["message"]) == (ghost_err["field"], ghost_err["message"])
+    assert "scope" not in json.dumps(result)
+    use(app, admin_ctx)
+    after = (await api.get(f"{API}/assets/{hidden['id']}")).json()
+    assert (after["name"], after["version"]) == ("fw-1", hidden["version"])
+
+
 async def test_import_size_limit(api: httpx.AsyncClient, runtime: Runtime) -> None:
     runtime.settings.max_import_bytes = 100
     r = await do_import(api, b"name,hostname\n" + b"a,b\n" * 200)

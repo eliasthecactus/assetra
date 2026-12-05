@@ -43,6 +43,7 @@ async def test_security_headers_on_api_and_csp(client: httpx.AsyncClient) -> Non
     assert r.headers["X-Content-Type-Options"] == "nosniff"
     assert r.headers["Referrer-Policy"] == "same-origin"
     assert "camera=()" in r.headers["Permissions-Policy"]
+    assert r.headers["Cross-Origin-Embedder-Policy"] == "require-corp"
     assert r.headers["Cache-Control"] == "no-store"
     assert "Strict-Transport-Security" not in r.headers  # base URL is http
     # problem responses carry them too
@@ -211,3 +212,9 @@ def test_json_access_log_has_request_fields() -> None:
     finally:
         request_id_var.reset(token)
     assert entry["request_id"] == "rid-1" and entry["http"]["status"] == 200
+
+
+async def test_api_docs_page_allows_cdn_assets(client: httpx.AsyncClient) -> None:
+    # Swagger UI loads from a CDN: no require-corp there, everywhere else it is set.
+    r = await client.get("/api/v1/docs")
+    assert "Cross-Origin-Embedder-Policy" not in r.headers

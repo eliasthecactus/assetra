@@ -6,7 +6,7 @@ incoming edges for dependents.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from assetra.core import events, history
 from assetra.core.assets.service import (
+    CONFIDENTIAL_READ,
     AssetState,
     can_on_state,
     can_read_confidential,
@@ -349,6 +350,47 @@ def _redact_diff(diff: dict[str, Any], confidential: set[str]) -> dict[str, Any]
             out[k] = {"old": None, "new": None, "redacted": True}
         else:
             out[k] = v
+    return out
+
+
+def _confidential_anywhere(reg: TypeRegistry) -> set[str]:
+    return {name for key in reg.types for name in reg.confidential_fields(key)}
+
+
+async def audit_diffs(
+    session: AsyncSession, ctx: AuthContext, rows: Sequence[ChangeEvent]
+) -> list[dict[str, Any]]:
+    """Diffs of ``rows`` as ``ctx`` may see them (audit log list and export).
+
+    Confidential attribute values of asset events are redacted exactly like in the asset history for callers
+    without ``assets.confidential:read`` on that asset. When the asset or its type no longer exists, every
+    attribute that is confidential in any type is redacted. Stored rows (and the hash chain) are untouched.
+    """
+    if ctx.has_unscoped(CONFIDENTIAL_READ):
+        return [ev.diff or {} for ev in rows]
+    reg = await get_registry(session)
+    ids = {ev.asset_id for ev in rows if ev.entity_type == "asset" and ev.asset_id}
+    assets = (
+        {a.id: a for a in (await session.scalars(select(Asset).where(Asset.id.in_(ids)))).all()}
+        if ids
+        else {}
+    )
+    fallback: set[str] | None = None
+    out: list[dict[str, Any]] = []
+    for ev in rows:
+        diff = ev.diff or {}
+        if ev.entity_type != "asset":
+            out.append(diff)
+            continue
+        asset = assets.get(ev.asset_id or "")
+        if asset is not None and asset.type_key in reg.types:
+            confidential = (
+                set() if can_read_confidential(ctx, reg, asset) else reg.confidential_fields(asset.type_key)
+            )
+        else:
+            fallback = _confidential_anywhere(reg) if fallback is None else fallback
+            confidential = fallback
+        out.append(_redact_diff(diff, confidential))
     return out
 
 

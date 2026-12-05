@@ -101,6 +101,7 @@ nav:
       - Organisation and tags: admin/organisation.md
       - Modules: admin/modules.md
       - Audit log: admin/audit-log.md
+      - Configuration as code: admin/configuration-as-code.md
   - Operations:
       - operations/index.md
       - Deployment with Docker: operations/deployment.md
@@ -114,6 +115,7 @@ nav:
   - Security:
       - security/index.md
       - Hardening checklist: security/hardening.md
+      - Threat model: security/threat-model.md
   - API:
       - api/index.md
       - Authentication: api/authentication.md

@@ -151,12 +151,12 @@ flowchart LR
 
 | Step | Who | Rules |
 | --- | --- | --- |
-| Request | Anyone with `isms:write` on the asset | Saving the form creates the request. Enter a **Reason for the change**: the approver sees it. An asset can have only one pending request; a second one is refused ("this asset already has a pending change request; it must be decided or withdrawn first"). |
-| Approve | Another person with `isms:approve` on the asset | The requester cannot approve their own request (separation of duties). An optional comment is recorded. The requested values are applied exactly as if they had been saved directly. |
-| Reject | Another person with `isms:approve` on the asset | Not the requester either. A comment is required ("Enter a comment to reject the request."). The protection requirements stay as they are. |
+| Request | Anyone with `isms:write` on the asset (users only: a service account that tries to lower a crown jewel gets 403) | Saving the form creates the request. Enter a **Reason for the change**: the approver sees it. An asset can have only one pending request; a second one is refused ("this asset already has a pending change request; it must be decided or withdrawn first"). |
+| Approve | Another person with `isms:approve` on the asset | The requester cannot approve their own request (separation of duties). Only users decide: service accounts cannot approve or reject, whatever their token scopes, because they are not tied to one person. An optional comment is recorded. The requested values are applied exactly as if they had been saved directly. |
+| Reject | Another person with `isms:approve` on the asset | Not the requester, and not a service account.  A comment is required ("Enter a comment to reject the request."). The protection requirements stay as they are. |
 | Withdraw | Only the requester (with `isms:write`) | Withdraws the pending request; nothing changes. |
 
-Approval is refused when the request is no longer current: when the asset was deleted or edited, or its protection
+Pending requests do not expire. Approval is refused when the request is no longer current: when the asset was deleted or edited, or its protection
 requirements changed after the request was made (changes that raise values are still applied directly while a
 request is pending). The interface then shows "Request no longer current" and reloads the list. Reject or withdraw
 the stale request and request the change again.
@@ -181,6 +181,11 @@ Every step is written to the asset's history and the [audit log](../admin/audit-
 diff contains the status change, the requested values and the effective values before and after; the reason is the
 requester's comment (or the justification) for `requested`, the decision comment otherwise. Approving also writes
 the usual high-severity protection event (`isms_protection`, **Updated**) with the approver as actor.
+
+On the asset's **History** tab these events have readable labels (since 1.1), such as **Protection change
+requested** or **Protection change approved**, and a summary instead of the raw diff: which objectives the request
+lowers ("Lowers: Confidentiality 4 → 2", "(as an override)" for overrides) and the **Reason** or **Decision
+comment**. **Details** expands the full diff. See [History](history.md#relation-and-protection-events).
 
 The same workflow is available through the API (`PUT /api/v1/isms/assets/{id}/protection` answers `202` with the
 change request, and `/api/v1/isms/change-requests` lists and decides requests); see

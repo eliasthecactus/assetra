@@ -37,10 +37,16 @@ here first.
 - **Rate limits**: per token / per session / per IP for login; 429 with `Retry-After`. All `/api` requests: 600/min per
   bearer token or session and 1'200/min per client IP. Login: lockout with exponential backoff per account and per IP.
 - **Body size**: 10 MiB per request (`/import`: `ASSETRA_MAX_IMPORT_BYTES` + 1 MiB) → 413 `payload-too-large`.
-- **Sensitive actions** (role assignment changes, role changes, user flags, auth source changes, local-login policy,
-  purge, MFA reset) need a re-authentication within the last 10 minutes, otherwise 403 `reauth-required` (extra
-  `auth_source` and `reauth_url`; API tokens can never re-authenticate). Local users: `POST /auth/reauth`.
-  OIDC users: navigate to `/api/v1/auth/oidc/{source}/login?reauth=1&next=<current path>`.
+- **Sensitive actions** (role assignment changes, creating, changing or deleting roles, user flags, creating service
+  accounts and service tokens, auth source changes, local-login policy, purge, MFA reset) need a re-authentication
+  within the last 10 minutes, otherwise 403 `reauth-required` (extra `auth_source` and `reauth_url`; API tokens can
+  never re-authenticate, `reauth_url` is `null` for them). Local users: `POST /auth/reauth`.
+  OIDC users: navigate to `/api/v1/auth/oidc/{source}/login?reauth=1&next=<current path>`. The identity provider
+  must put `auth_time` into the ID token (and honour `max_age=0`): a re-authentication whose ID token has no
+  `auth_time` fails (`/login?error=reauth_failed`, the reason is logged and audited); normal logins do not need it.
+- **TOTP codes are single-use**: the last accepted time step is stored per account in the database, so a code (or
+  an older code still inside the drift window) is refused once it was used, in every worker and after restarts
+  (login and `POST /auth/reauth`: same generic 401; audit reason `code_reused`).
 
 ## Shared schemas
 
@@ -199,7 +205,7 @@ admin endpoints below.
 | Method | Path | Body | Response |
 |---|---|---|---|
 | GET | `/tokens` | – | `{items: Token[]}` |
-| POST | `/tokens` | `{name, scopes: string[], expires_in_days: 1..365}` | `Token & {token: 'ast_…'}` (shown once) |
+| POST | `/tokens` | `{name, scopes: string[], expires_in_days: 1..365}` | `Token & {token: 'ast_…'}` (shown once); only from an interactive (cookie) session: a bearer token caller → 403 `forbidden` (tokens cannot create tokens) |
 | DELETE | `/tokens/{id}` | – | 204 (revoke) |
 
 `Token = {id, name, prefix, scopes, expires_at, last_used_at, created_at, revoked_at}`. Personal token scopes must be
@@ -230,7 +236,8 @@ Asset write rules:
 - Callers without `assets.confidential:read` cannot write confidential fields (403); a `null` they send for a
   redacted field is ignored, so echoing a read response back never wipes the value. They cannot filter on
   confidential attributes (422), search text excludes confidential values, and history diffs show
-  `{old: null, new: null, redacted: true}` for them.
+  `{old: null, new: null, redacted: true}` for them. The same redaction applies to asset events in
+  `GET /admin/audit` and the audit export (see Admin).
 - `sources` keys are the field names used in requests (`name`, `status`, `owner_id`, `org_unit_id`,
   `location_id`, `criticality`, `tags`) and attribute names; history diffs use the same keys, attributes as
   `attributes.<field>`. Relation events carry `{type_key, from_id, to_id, attributes, valid_from, valid_to}`.
@@ -254,6 +261,10 @@ Field names: `^[a-z][a-z0-9_]{0,62}$`, unique across the lineage. Lifecycle stat
 `^[a-z][a-z0-9_]{0,39}$` (at most 40 characters, the size of `Asset.status`), non-empty list, unique; otherwise 422
 with `errors[].field = 'statuses'`. Removing or changing a field never rewrites stored
 values; invalid existing values surface as validation errors on the next save of that asset.
+Removing a `confidential` field (`fields` or `custom_fields`) or changing its `sensitivity` to anything else would
+expose the stored values, so it needs unscoped `assets.confidential:read` in addition to `types:write`: 403
+`forbidden` with `missing: ['assets.confidential:read']` and `errors[].field = 'fields.<name>'` /
+`'custom_fields.<name>'` otherwise. `assetra.yaml` (configuration as code) is not subject to this check.
 
 ### Search, saved views, directory
 | Method | Path | Notes |
@@ -284,39 +295,123 @@ export's formula escaping is removed again. Upsert with `match_on=name` matches 
 The target `id` is never written: in `upsert` mode a non-empty `id` must be the id of a live asset of the import
 type (or a subtype), otherwise the row fails (`field: 'id'`); with `match_on=id` it selects the asset to update,
 rows with an empty `id` create new assets; with another `match_on` the row fails unless that key finds the same
-asset. In `create` mode the `id` column is ignored.
+asset. In `create` mode the `id` column is ignored. Matching (`match_on` and `id`) only sees assets the caller can
+read (`assets:read` scopes): an asset outside them never matches, so a row naming it is treated exactly like one
+naming no asset (a new asset is created, or an `id` fails as unknown), and nothing reveals that it exists.
 Limit `ASSETRA_MAX_IMPORT_BYTES` (413).
 
 ### Admin
 | Method | Path | Permission | Notes |
 |---|---|---|---|
 | GET / PATCH | `/admin/settings` | `admin.auth:manage` | `{base_url, local_login: 'all'|'break_glass_only', session_idle_minutes, session_absolute_hours}`; changing `local_login` needs reauth; `break_glass_only` → 409 unless an active local break-glass account exists |
+| GET | `/admin/config-status` | any of `admin.auth:manage`, `admin.roles:manage`, `admin.modules:manage`, `admin.users:manage` | `ConfigStatus` (configuration as code, see below); 403 `forbidden` with `missing` = those four for everyone else |
 | GET / POST | `/admin/auth-sources` | `admin.auth:manage` | `{items: AuthSourceAdmin[]}` / create (reauth) → 201 `AuthSourceAdmin` |
 | GET / PATCH / DELETE | `/admin/auth-sources/{id}` | `admin.auth:manage` | reauth for PATCH/DELETE |
-| POST | `/admin/auth-sources/{id}/test` | `admin.auth:manage` | fetches OIDC discovery and JWKS → `{ok, issuer?, error?}`; link-local, metadata, multicast and reserved addresses are refused (SSRF) |
-| GET / POST | `/admin/roles` | `admin.roles:manage` | `{items: Role[]}` / create → 201 `Role`, `Role = {key, name, description, permissions, builtin}`; built-ins read-only (409); `permissions` entries are catalog keys, `*` or `<module>.*` for a known module prefix (422 otherwise) |
+| POST | `/admin/auth-sources/{id}/test` | `admin.auth:manage` | fetches OIDC discovery and JWKS → `{ok, issuer?, error?}`; link-local, metadata, multicast and reserved addresses are refused (SSRF). All outbound OIDC connections (discovery, JWKS, token, userinfo) resolve the host once and connect only to the checked addresses (no DNS rebinding between check and connect); TLS SNI, certificate validation and `Host` still use the hostname |
+| GET / POST | `/admin/roles` | `admin.roles:manage` | `{items: Role[]}` / create (reauth) → 201 `Role`, `Role = {key, name, description, permissions, builtin}`; built-ins read-only (409); `permissions` entries are catalog keys, `*` or `<module>.*` for a known module prefix (422 otherwise) |
 | PATCH / DELETE | `/admin/roles/{key}` | `admin.roles:manage` | custom roles only, reauth; DELETE → 409 while assigned or mapped by an auth source |
 | GET | `/admin/users?q=&kind=` | `admin.users:manage` | `Page<UserAdmin>` |
 | PATCH | `/admin/users/{id}` | `admin.users:manage` | `{is_active?, is_break_glass?}` (reauth) → `UserAdmin`; deactivation ends sessions; 409 for the last administrator / last break-glass account under `break_glass_only` |
 | POST | `/admin/users/{id}/reset-mfa` | `admin.users:manage` | local users, reauth → `{otpauth_uri, secret}` for re-enrolment on next login |
 | GET / POST | `/admin/users/{id}/roles` | `admin.users:manage` | `{items: Me['roles']}` (direct assignments) / `{role_key, scope?}` (reauth) → 201 assignment; scope references must exist (422); duplicate → 409; not for service accounts |
 | DELETE | `/admin/role-assignments/{id}` | `admin.users:manage` | reauth; IdP-managed (`source: idp:<id>`) and last administrator assignment → 409 |
-| GET / POST | `/admin/service-accounts` | `admin.users:manage` | `{items: PrincipalRef[]}` / `{display_name}` → 201 `PrincipalRef` |
-| GET / POST | `/admin/service-accounts/{id}/tokens` | `admin.users:manage` | `{items: Token[]}` / `{name, scopes, expires_in_days}` → 201 `Token & {token}`; a service token's rights are exactly its scopes |
+| GET / POST | `/admin/service-accounts` | `admin.users:manage` | `{items: PrincipalRef[]}` / `{display_name}` (reauth) → 201 `PrincipalRef` |
+| GET / POST | `/admin/service-accounts/{id}/tokens` | `admin.users:manage` | `{items: Token[]}` / `{name, scopes, expires_in_days}` (reauth) → 201 `Token & {token}`; a service token's rights are exactly its scopes |
 | DELETE | `/admin/service-accounts/{id}/tokens/{token_id}` | `admin.users:manage` | 204 |
 | GET | `/admin/modules` | `admin.modules:manage` | `{items: (ModuleInfo & {dependants: string[], missing: string[]})[]}` |
 | POST | `/admin/modules/{id}/enable` / `/disable` | `admin.modules:manage` | runs migrations + type sync → `ModuleInfo & {dependants, missing}`; 409 with `missing`/`dependants` |
 | GET | `/admin/audit?entity_type=&action=&actor_id=&asset_id=&severity=&from=&to=` | `audit:read` | `Page<ChangeEvent>` newest first; `from`/`to` ISO 8601 with offset |
-| GET | `/admin/audit/verify` | `audit:export` | `{ok, checked, first_bad_id, problem}` |
+| GET | `/admin/audit/verify` | `audit:export` | `AuditVerify` (see below) |
 | GET | `/admin/audit/export?format=json|csv&from=&to=` | `audit:export` | file download, oldest first (JSON array, or CSV `id,at,entity_type,entity_id,asset_id,actor_id,actor_name,source,action,severity,reason,diff,token_id,prev_hash,hash` with formula cells escaped); the export itself is logged |
+
+Audit log redaction: callers without `assets.confidential:read` for an asset see its confidential attribute
+values as `{old: null, new: null, redacted: true}` in `GET /admin/audit` and in the export (JSON and CSV), exactly
+like in the asset history; for events of assets that no longer exist, every attribute that is confidential in any
+type is redacted. Stored rows and the hash chain are unchanged, so `prev_hash`/`hash` in an export relate to the
+stored diff: re-verifying an export offline needs one made with `assets.confidential:read` (unscoped).
+
+`AuditVerify = {ok, checked, first_bad_id: number|null, problem: string|null, last_id: number|null, last_hash:
+string|null, last_at: string|null}`. `last_*` is the head: the newest event that verified (on failure, the event
+before `first_bad_id`; `null` without events). The chain proves that no event before the head was changed, inserted
+or removed. Removing the newest events (tail truncation) leaves a valid, shorter chain: it is only detectable by
+comparing the head (`last_id`, `last_hash`) and `checked` with a copy kept outside the database, for example an
+earlier verify result or audit export stored elsewhere. `assetra audit verify` prints the same head.
 
 `AuthSourceAdmin = {id, kind: 'oidc', name, preset: 'entra'|'authentik'|'keycloak'|'generic', enabled, issuer, client_id, has_client_secret, scopes: string[], groups_claim, role_mapping: {claim, value, role_key, scope: Scope|null}[], jit_provisioning, redirect_uri}`
 (create/patch body: same plus write-only `client_secret`). For `entra`, `issuer` is `https://login.microsoftonline.com/<tenant>/v2.0` and `groups_claim` defaults to `groups` (`roles` for app roles).
+`<tenant>` must be the directory (tenant) ID, a GUID (`[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}`);
+otherwise 422 with `errors[].field = 'issuer'` ("use the directory (tenant) ID, a GUID; domains do not work with the v2.0
+issuer"). The rule is checked when `issuer` or `preset` is written (create, or a PATCH that contains either), so sources
+stored before 1.1 with a domain keep working and can still be patched otherwise.
 `UserAdmin = PrincipalRef & {username, idp, is_active, is_break_glass, totp_enabled, last_login_at, created_at, roles: Me['roles']}`
 Nobody can hand out rights they do not hold: creating or widening a role, assigning a role, mapping an IdP group to a
 role and creating service tokens need every granted permission in the caller's own grants (403 `forbidden` with
 `missing`). History entity types: `setting`, `auth_source`, `role`, `role_assignment`, `principal`, `module`, `audit`,
-`auth` (logins, logouts, token events); sensitive ones carry `severity: 'high'`.
+`auth` (logins, logouts, token events); sensitive ones carry `severity: 'high'`. Changes made by `assetra.yaml` use the
+same entity types with `actor_name: 'assetra.yaml'`.
+
+#### Configuration as code (`assetra.yaml`)
+
+`ASSETRA_CONFIG_FILE` names an optional YAML file (unset = feature off) that is applied at every start, after
+migrations and module loading and before requests are served. `ASSETRA_CONFIG_STRICT` (default `true`): a file that
+cannot be read, validated or applied stops the start (like a failed migration); with `false` the error is logged and
+stored in the status and Assetra starts without applying the file.
+
+```yaml
+version: 1                         # required
+settings: {base_url, local_login, session_idle_minutes, session_absolute_hours}   # PATCH /admin/settings fields
+modules: {<module id>: true|false}  # installed modules only; `core` cannot be listed
+types: [...]                       # POST/PATCH /types body + key; module types: {key, custom_fields} only
+relation_types: [...]              # POST/PATCH /relation-types body + key (custom relation types only)
+org_units: [{name, kind?, parent?}] # parent = path of parent names joined with "/", e.g. "IT/Infrastructure"
+tags: [{name, colour?, scope?}]    # POST/PATCH /tags body
+roles: [{key, name, description?, permissions?}]  # POST/PATCH /admin/roles body; built-in roles are rejected
+auth_sources: [...]                # POST/PATCH /admin/auth-sources body incl. id and client_secret;
+                                   # role_mapping[].scope.org_units: org unit paths (or ids)
+```
+
+- Unknown keys are errors everywhere; error messages name the YAML path (`auth_sources[0].issuer`) and never values.
+- Interpolation of string values after parsing: `${NAME}` = environment variable, `${file:/path}` = file content
+  (one trailing newline removed; relative paths from the file's directory), `$${` = literal `${`. A missing
+  variable or file is an error. Substituted values are not interpolated again and cannot inject YAML.
+- Declarative upsert by key (types, relation types, roles: `key`; auth sources: `id`; tags: name, case-insensitive;
+  org units: path, case-insensitive). Missing objects are created (the API's create payload and its required fields
+  apply), existing ones get the listed fields (PATCH semantics), unlisted fields and objects stay unchanged; nothing
+  is deleted. The parent of an existing type cannot change. Order: settings, modules, types, relation types, org
+  units, tags, roles, auth sources.
+- The same validation and service code as the API (permission catalog of the enabled modules, type designer rules,
+  Entra issuer rule, role mapping references); reauth and the "cannot grant what you do not hold" check do not
+  apply (system actor). `client_secret` is stored encrypted like through the API; an unchanged secret is not
+  rewritten.
+- All or nothing: one transaction (migrations of modules being enabled run just before it). Applying the same file
+  again changes nothing and writes no history. Changes are audited like the API's (same entity types and actions)
+  with `actor_id: null`, `actor_name: 'assetra.yaml'`, `source: 'config'` (at start) or `'cli'`
+  (`assetra config apply`).
+- API edits of objects the file declares stay possible; the next start applies the file again.
+- CLI: `assetra config validate [FILE]` (dry run against the database, exit 0/1), `assetra config apply [FILE]
+  [--dry-run]`, `assetra config export [--out FILE]` (current custom configuration; secrets as
+  `${<ID>_CLIENT_SECRET}` placeholders; applying an export changes nothing).
+
+```ts
+type ConfigStatus = {
+  enabled: boolean;              // ASSETRA_CONFIG_FILE set; false: every other field null / empty lists
+  path: string|null;             // file of the last apply attempt (the configured path if none yet)
+  sha256: string|null;           // SHA-256 (hex) of the raw file of the last apply attempt
+  applied_at: string|null;       // last successful apply (start or CLI)
+  error: string|null;            // error of the last failed start; null after a successful apply
+  managed: {                     // objects the last successfully applied file declares, sorted
+    settings: string[];          // field names, e.g. "session_idle_minutes"
+    modules: string[];           // module ids
+    auth_sources: string[];      // auth source ids
+    roles: string[];             // role keys (exact)
+    org_units: string[];         // paths: parent names and the name joined with "/", e.g. "IT/Infrastructure"
+                                 // (match case-insensitively)
+    tags: string[];              // tag names (match case-insensitively)
+    types: string[];             // type keys (exact), incl. module types the file adds custom_fields to
+    relation_types: string[];    // relation type keys (exact)
+  };
+};
+```
 
 ### ISMS module (`/isms`, 404 while disabled)
 | Method | Path | Permission | Notes |
@@ -379,15 +474,20 @@ on invalid input), then stored as a pending change request and answered with **2
 (`status: 'pending'`). Every other PUT (raising or keeping values of a crown jewel, any change on other assets) is
 applied directly and answered with 200 `Protection`, as before.
 
+- Only users file requests: a PUT by a service account that would lower a crown jewel → 403 `forbidden`
+  (`missing: []`, `detail` says that such changes are requested by a human user). Raising stays possible.
 - Only one pending request per asset: a PUT that would create a second one → 409 `conflict`. PUTs that apply
   directly stay possible while a request is pending (they make that request stale, see below).
 - **Approve** (`isms:approve`, within scope for the asset): the approver must not be the requester → 403
   `forbidden` (`missing: []`, `detail` explains separation of duties: a change request cannot be approved or
-  rejected by the person who requested it). The request must still be `pending` (409 otherwise) and still match the asset: if the
+  rejected by the person who requested it). Approvals and rejections need a human user (`kind: 'user'`, a session or
+  that user's personal token): service accounts → 403 `forbidden` (`missing: []`, `detail` says that change requests
+  are decided by a human user). Assetra records no owner or creator for a service account, so it cannot tell whether
+  the requester controls it; refusing them outright keeps two different people involved. The request must still be `pending` (409 otherwise) and still match the asset: if the
   asset was deleted or changed (`version`), or its stored protection or effective protection differs from the
   state the request was made against, → 409 `conflict` (stale; reject or withdraw it and request again). On success
   the requested values are written exactly as a direct PUT would write them (`Protection.updated_by` = approver).
-- **Reject** (`isms:approve`, within scope): not by the requester (403 as above), `comment` required (422 when
+- **Reject** (`isms:approve`, within scope): not by the requester or a service account (403 as above), `comment` required (422 when
   missing or blank), only `pending` requests (409).
 - **Withdraw** (`isms:write`): only the requester (403 `forbidden` otherwise), only `pending` requests (409).
 - Unknown request ids → 404.

@@ -124,7 +124,11 @@ curl -X POST "$ASSETRA_URL/api/v1/admin/service-accounts/01a241eb-71e8-.../token
 # → 201 {..., "prefix": "ast_IgwZNiw4", "scopes": ["assets:import", "assets:read"], "token": "ast_xxx"}
 ```
 
-Creating service accounts and tokens needs no re-authentication, so it also works with an administrator's API token.
+Creating a service account and issuing a token for it are
+[sensitive actions](index.md#sensitive-actions): they need a sign-in or re-authentication within the last 10 minutes
+and therefore an interactive session. An API token cannot create service accounts or service tokens (`403
+reauth-required`), so the API calls above are for scripts that run with a fresh browser session, not for
+automation with a token. Revoking a token needs no re-authentication.
 
 ### What a service token may do
 
@@ -134,8 +138,12 @@ can revoke them individually. Scopes must be exact permission keys or `*`; you c
 yourself. A token with `*` can do everything except [sensitive actions](index.md#sensitive-actions), which no API token
 can perform.
 
+Service accounts cannot file, approve or reject ISMS change requests that lower a crown jewel's protection, whatever their scopes: the four-eyes principle
+needs a decision by a person (see [Crown jewels and approval](../user-guide/isms.md#crown-jewels-and-approval)).
+
 Personal tokens work differently: their rights are the token scopes intersected with the owner's current role
-grants, including role scopes. See [API authentication](../api/authentication.md).
+grants, including role scopes, and they are created only from a browser session. See
+[API authentication](../api/authentication.md).
 
 ### Revoke and review
 
