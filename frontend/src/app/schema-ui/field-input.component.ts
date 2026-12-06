@@ -23,8 +23,8 @@ const MONO_TYPES = new Set<FieldType>(['ip', 'cidr', 'mac', 'fqdn', 'semver', 's
 
 /** Example values shown as placeholders (language neutral). */
 const PLACEHOLDERS: Partial<Record<FieldType, string>> = {
-  ip: '10.0.0.1',
-  cidr: '10.20.0.0/16',
+  ip: '192.0.2.10',
+  cidr: '198.51.100.0/24',
   mac: '00:1a:2b:3c:4d:5e',
   fqdn: 'host.example.com',
   url: 'https://example.com',
