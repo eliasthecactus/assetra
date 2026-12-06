@@ -151,6 +151,37 @@
           />
         </div>
         <div class="field">
+          <label for="f-stale">{{ 'assets.stale.filter' | t }}</label>
+          <p-select
+            inputId="f-stale"
+            [options]="staleOptions()"
+            optionLabel="label"
+            optionValue="value"
+            [ngModel]="s.stale"
+            (ngModelChange)="update({ stale: $event ?? null })"
+            [showClear]="true"
+            [placeholder]="'common.any' | t"
+            data-testid="asset-stale-filter"
+          />
+        </div>
+        @if (connectorOptions().length) {
+          <div class="field">
+            <label for="f-connector">{{ 'assets.connectorFilter' | t }}</label>
+            <p-select
+              inputId="f-connector"
+              [options]="connectorOptions()"
+              optionLabel="label"
+              optionValue="value"
+              [ngModel]="s.connector"
+              (ngModelChange)="update({ connector: $event ?? null })"
+              [showClear]="true"
+              [filter]="true"
+              [placeholder]="'common.any' | t"
+              data-testid="asset-connector-filter"
+            />
+          </div>
+        }
+        <div class="field">
           <span class="label">{{ 'assets.col.owner' | t }}</span>
           <div class="field-check">
             <p-checkbox
@@ -332,6 +363,9 @@
           @if (a.deleted_at) {
             <p-tag severity="danger" [value]="'assets.deletedTag' | t" />
           }
+          @if (a.stale && !columnIds().includes('stale')) {
+            <p-tag severity="warn" [value]="'assets.stale.badge' | t" [title]="'assets.stale.title' | t" data-testid="asset-stale-badge" />
+          }
         </td>
         @for (c of columns(); track c.id) {
           <td>
@@ -368,6 +402,11 @@
               }
               @case ('created_at') {
                 <span class="nowrap">{{ i18n.dateTime(a.created_at) }}</span>
+              }
+              @case ('stale') {
+                @if (a.stale) {
+                  <p-tag severity="warn" [value]="'assets.stale.badge' | t" [title]="'assets.stale.title' | t" data-testid="asset-stale-badge" />
+                }
               }
               @default {
                 @if (c.field) {

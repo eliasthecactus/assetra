@@ -33,8 +33,9 @@ flowchart LR
   `request.app.state.runtime` and to background code through `assetra.core.runtime.get_runtime()`.
 - The CLI uses the same runtime, so a CLI write goes through the same services, history and events as an API write.
 
-There is no job runner, broker or cache in 1.0. Everything that needs coordination between processes lives in the
-database (advisory locks on PostgreSQL, a generation counter for the type registry).
+There is no broker or cache. Everything that needs coordination between processes lives in the database (advisory
+locks on PostgreSQL, a generation counter for the type registry, and since 1.2 the job queue and the event outbox,
+see [ADR 0007](../adr/0007-job-runner-and-outbox.md)).
 
 ## Request flow
 

@@ -52,6 +52,8 @@ CORE_FIELDS = (
     "tag",
     "created_at",
     "updated_at",
+    "stale",
+    "connector",
 )
 OPERATORS = ("=", "!=", ">=", "<=", ">", "<", "~")
 CRITICALITY = ("low", "medium", "high", "very_high")
@@ -421,9 +423,43 @@ def _tag_exists(value: str | None) -> ColumnElement[bool]:
     return exists(q)
 
 
+def stale_predicate() -> ColumnElement[bool]:
+    """``Asset.stale``: at least one connector link and every link stale."""
+    from assetra.core.models import ConnectorLink
+
+    linked = exists(select(ConnectorLink.id).where(ConnectorLink.asset_id == Asset.id))
+    fresh = exists(
+        select(ConnectorLink.id).where(ConnectorLink.asset_id == Asset.id, ConnectorLink.stale.is_(False))
+    )
+    return and_(linked, ~fresh)
+
+
+def connector_predicate(instance_id: str) -> ColumnElement[bool]:
+    from assetra.core.models import ConnectorLink
+
+    return exists(
+        select(ConnectorLink.id).where(
+            ConnectorLink.asset_id == Asset.id, ConnectorLink.instance_id == instance_id
+        )
+    )
+
+
 def _cmp_core(ctx: CompileContext, node: Cmp) -> ColumnElement[bool]:
     f, op, v = node.field, node.op, node.value
     eq = op in (":", "=")
+    if f in ("stale", "connector"):
+        if not (eq or op == "!="):
+            raise _unsupported(node)
+        if f == "stale":
+            if v.lower() not in ("true", "false"):
+                raise FilterError("stale expects true or false", node.pos)
+            stale = stale_predicate()
+            want = v.lower() == "true"
+            if not eq:
+                want = not want
+            return stale if want else _negate(stale)
+        linked = connector_predicate(v)
+        return linked if eq else _negate(linked)
     if f == "type":
         if v not in ctx.registry.types:
             raise FilterError(f"unknown type {v!r}", node.pos)
@@ -567,6 +603,8 @@ def _cmp_attr(ctx: CompileContext, node: Cmp) -> ColumnElement[bool]:
 
 def _has(ctx: CompileContext, node: Has) -> ColumnElement[bool]:
     f = node.field
+    if f in ("stale", "connector"):
+        raise FilterError(f"has:/missing: do not apply to {f}", node.pos)
     if f.startswith("attr."):
         name = f[5:]
         _attr_defs(ctx, name, node.pos)

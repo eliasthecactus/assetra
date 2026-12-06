@@ -29,9 +29,23 @@ export type Criticality = 'low' | 'medium' | 'high' | 'very_high';
 export const CRITICALITIES: Criticality[] = ['low', 'medium', 'high', 'very_high'];
 
 export interface AttributeSource {
+  /** `ui`, `api`, `import`, `cli`, `config` or `connector:<instance id>`. */
   source: string;
+  /** Last time this source wrote the value. */
   observed_at: string;
+  /** Connectors never write a locked field. */
   locked: boolean;
+}
+
+/** Provenance of one asset field (`Asset.sources`); the extra keys are present since 1.2 (null when not applicable). */
+export interface FieldProvenance extends AttributeSource {
+  /** Resolved when `source` is `connector:<id>` and the instance still exists. */
+  connector?: { id: string; name: string; kind: string } | null;
+  /** Connector run that wrote the value. */
+  run_id?: string | null;
+  locked_by?: PrincipalRef | null;
+  locked_at?: string | null;
+  lock_reason?: string | null;
 }
 
 export interface Asset {
@@ -46,7 +60,9 @@ export interface Asset {
   criticality: Criticality | null;
   attributes: Record<string, unknown>;
   redacted_fields: string[];
-  sources: Record<string, AttributeSource>;
+  sources: Record<string, FieldProvenance>;
+  /** Since 1.2: linked to connectors and no connector reports it any more. */
+  stale: boolean;
   tags: TagRef[];
   created_at: string;
   updated_at: string;
@@ -235,6 +251,10 @@ export interface RelationView {
   valid_from: string | null;
   valid_to: string | null;
   created_at: string;
+  /** Since 1.2: `connector` = created by a connector (it may remove it again). */
+  origin?: 'manual' | 'connector';
+  /** Since 1.2: connector instances currently reporting this relation. */
+  reported_by?: Ref[];
 }
 
 export interface RelationCreate {
@@ -283,6 +303,21 @@ export interface ChangeEvent {
   diff: Record<string, unknown>;
   reason: string | null;
   at: string;
+  /** Since 1.2; null for events without context and all older events. */
+  context?: ChangeContext | null;
+}
+
+/** Where a change came from (all keys optional). */
+export interface ChangeContext {
+  connector_id?: string;
+  connector_name?: string;
+  connector_kind?: string;
+  /** Connector run. */
+  run_id?: string;
+  /** Accepted review queue proposal. */
+  proposal_id?: string;
+  /** Job that made the change. */
+  job_run_id?: string;
 }
 
 export interface UiMenuEntry {
@@ -433,6 +468,10 @@ export interface SavedViewQuery {
   include_deleted?: boolean | null;
   /** `attr.<field>` equality filters. */
   attrs?: Record<string, string> | null;
+  /** Since 1.2: `true` / `false` (UI key, the server keeps unknown query keys). */
+  stale?: string | null;
+  /** Since 1.2: connector instance id. */
+  connector?: string | null;
 }
 
 export interface SavedView {
@@ -510,6 +549,8 @@ export interface ConfigManaged {
   types: string[];
   /** Relation type keys. */
   relation_types: string[];
+  /** Connector instance ids (since 1.2; absent on older backends). */
+  connectors?: string[];
 }
 
 export type ConfigManagedKind = keyof ConfigManaged;
@@ -685,3 +726,490 @@ export interface IsmsOverview {
 }
 
 export const DEFAULT_STATUSES = ['planned', 'in_stock', 'in_use', 'in_repair', 'retired', 'disposed'];
+
+/* ---------------------------------------------------------------------------------------------
+ * Since 1.2: connectors, review queue, jobs and events, asset provenance (docs/api-contract.md)
+ * ------------------------------------------------------------------------------------------- */
+
+/** `GET /meta/cron`: validation and next run times (UTC) of a cron expression. */
+export interface CronPreview {
+  valid: boolean;
+  error: string | null;
+  next: string[];
+}
+
+/** Subset of JSON Schema 2020-12 used by connector config/secrets and job payload schemas. */
+export type SchemaType = 'object' | 'array' | 'string' | 'integer' | 'number' | 'boolean';
+
+export type SchemaFormat =
+  | 'host'
+  | 'fqdn'
+  | 'ip'
+  | 'cidr'
+  | 'uri'
+  | 'email'
+  | 'cron'
+  | 'timezone'
+  | 'asset-ref'
+  | 'textarea'
+  | 'password'
+  | 'pem';
+
+export interface SchemaNode {
+  type: SchemaType;
+  title?: string;
+  description?: string;
+  default?: unknown;
+  examples?: unknown[];
+  properties?: Record<string, SchemaNode>;
+  required?: string[];
+  additionalProperties?: false;
+  items?: SchemaNode;
+  minItems?: number;
+  maxItems?: number;
+  uniqueItems?: boolean;
+  enum?: string[];
+  minLength?: number;
+  maxLength?: number;
+  pattern?: string;
+  /** Unknown formats render as a plain text input. */
+  format?: SchemaFormat | string;
+  minimum?: number;
+  maximum?: number;
+  writeOnly?: true;
+  'x-assetra-group'?: string;
+  'x-assetra-order'?: number;
+  'x-assetra-asset-types'?: string[];
+  'x-assetra-enum-labels'?: Record<string, string>;
+  'x-assetra-advanced'?: true;
+}
+
+export interface ConnectorTarget {
+  type_key: string;
+  type_name: string;
+  /** Writable keys: core field keys (name, status, ...) and attribute names. */
+  fields: string[];
+  /** Written only when the connector creates the asset. */
+  create_only: string[];
+  /** Default ordered match rules (the external id link is always first). */
+  match_rules: string[][];
+  /** Relation type keys the kind may create. */
+  relations: string[];
+}
+
+export interface ConnectorKind {
+  key: string;
+  name: string;
+  description: string;
+  module: string;
+  version: string;
+  /** Owning module enabled. */
+  available: boolean;
+  config_schema: SchemaNode;
+  secrets_schema: SchemaNode | null;
+  targets: ConnectorTarget[];
+  default_schedule: string | null;
+  default_timeout_seconds: number;
+  supports_test: boolean;
+  supports_partial: boolean;
+  outbound_summary: string;
+}
+
+export type ConnectorMode = 'apply' | 'propose';
+export type ConnectorRunStatus = 'queued' | 'running' | 'succeeded' | 'completed_with_errors' | 'failed' | 'cancelled';
+export const CONNECTOR_RUN_STATUSES: ConnectorRunStatus[] = [
+  'queued',
+  'running',
+  'succeeded',
+  'completed_with_errors',
+  'failed',
+  'cancelled',
+];
+
+export interface RunCounts {
+  seen: number;
+  matched: number;
+  created: number;
+  updated: number;
+  unchanged: number;
+  proposed: number;
+  skipped: number;
+  errors: number;
+  warnings: number;
+  stale: number;
+  unstale: number;
+  relations_created: number;
+  relations_removed: number;
+  fields_locked: number;
+  fields_conflicting: number;
+}
+
+export interface ConnectorRunSummary {
+  id: string;
+  status: ConnectorRunStatus;
+  dry_run: boolean;
+  partial: boolean;
+  queued_at: string;
+  started_at: string | null;
+  finished_at: string | null;
+  counts: RunCounts;
+}
+
+export interface ConnectorOutbound {
+  hosts: string[];
+  endpoints: string[];
+  dns_servers: string[];
+  dynamic: string | null;
+}
+
+export interface ConnectorInstance {
+  id: string;
+  kind: string;
+  kind_name: string;
+  kind_available: boolean;
+  module: string;
+  name: string;
+  description: string;
+  enabled: boolean;
+  mode: ConnectorMode;
+  schedule: string | null;
+  timezone: string;
+  next_run_at: string | null;
+  stale_after_runs: number | null;
+  stale_guard_percent: number | null;
+  timeout_seconds: number;
+  match_rules: Record<string, string[][]> | null;
+  effective_match_rules: Record<string, string[][]>;
+  config: Record<string, unknown>;
+  secrets_set: string[];
+  outbound: ConnectorOutbound;
+  last_run: ConnectorRunSummary | null;
+  last_success_at: string | null;
+  active_run: ConnectorRunSummary | null;
+  stats: { links: number; stale: number; open_proposals: number };
+  created_at: string;
+  created_by: PrincipalRef | null;
+  updated_at: string;
+  updated_by: PrincipalRef | null;
+  version: number;
+}
+
+export interface ConnectorCreate {
+  id: string;
+  kind: string;
+  name: string;
+  description?: string;
+  enabled?: boolean;
+  mode?: ConnectorMode;
+  schedule?: string | null;
+  timezone?: string;
+  stale_after_runs?: number | null;
+  stale_guard_percent?: number | null;
+  timeout_seconds?: number;
+  match_rules?: Record<string, string[][]> | null;
+  config: Record<string, unknown>;
+  secrets?: Record<string, string>;
+}
+
+export interface ConnectorPatch {
+  name?: string;
+  description?: string;
+  enabled?: boolean;
+  mode?: ConnectorMode;
+  schedule?: string | null;
+  timezone?: string;
+  stale_after_runs?: number | null;
+  stale_guard_percent?: number | null;
+  timeout_seconds?: number;
+  match_rules?: Record<string, string[][]> | null;
+  /** Replaces the whole config: send the complete object. */
+  config?: Record<string, unknown>;
+  /** Per secret: string = set or replace, null = clear, omitted = keep. */
+  secrets?: Record<string, string | null>;
+}
+
+export interface RunRequest {
+  dry_run?: boolean;
+  scope?: { asset_ids: string[] } | null;
+}
+
+export interface TestResult {
+  ok: boolean;
+  message: string;
+  duration_ms: number;
+  details: { label: string; value: string }[];
+}
+
+export type StalePhase = 'applied' | 'skipped_partial' | 'skipped_failed' | 'skipped_guard' | 'disabled';
+
+export interface ConnectorRun {
+  id: string;
+  connector_id: string;
+  connector_name: string;
+  kind: string;
+  status: ConnectorRunStatus;
+  dry_run: boolean;
+  partial: boolean;
+  scope: { asset_ids: string[] } | null;
+  trigger: 'schedule' | 'manual' | 'event' | 'cli';
+  triggered_by: PrincipalRef | null;
+  job_run_id: string | null;
+  queued_at: string;
+  started_at: string | null;
+  finished_at: string | null;
+  duration_ms: number | null;
+  counts: RunCounts;
+  stale_phase: StalePhase | null;
+  failed_scopes: { key: string; message: string }[];
+  error: string | null;
+  items_total: number;
+  items_truncated: boolean;
+  log_total: number;
+  log_truncated: boolean;
+}
+
+export type RunItemAction =
+  | 'create'
+  | 'update'
+  | 'link'
+  | 'propose_create'
+  | 'propose_link'
+  | 'skip'
+  | 'error'
+  | 'stale'
+  | 'unstale'
+  | 'relation_create'
+  | 'relation_remove'
+  | 'proposal_obsolete';
+export const RUN_ITEM_ACTIONS: RunItemAction[] = [
+  'create',
+  'update',
+  'link',
+  'propose_create',
+  'propose_link',
+  'skip',
+  'error',
+  'stale',
+  'unstale',
+  'relation_create',
+  'relation_remove',
+  'proposal_obsolete',
+];
+
+export type ValueChanges = Record<string, { old: unknown; new: unknown; redacted?: true }>;
+
+export interface RunItem {
+  seq: number;
+  action: RunItemAction;
+  type_key: string;
+  external_id: string | null;
+  asset: Ref | null;
+  name: string;
+  changes: ValueChanges;
+  relation: { type_key: string; from: { id: string | null; name: string }; to: { id: string | null; name: string } } | null;
+  message: string | null;
+}
+
+export type LogLevel = 'debug' | 'info' | 'warning' | 'error';
+
+export interface RunLogLine {
+  seq: number;
+  at: string;
+  level: LogLevel;
+  message: string;
+  external_id: string | null;
+}
+
+export interface AssetConnectorLink {
+  connector: { id: string; name: string; kind: string; enabled: boolean; kind_available: boolean };
+  type_key: string;
+  external_id: string;
+  first_seen_at: string;
+  last_seen_at: string;
+  last_seen_run_id: string | null;
+  missed_runs: number;
+  stale: boolean;
+  stale_since: string | null;
+  scope_keys: string[];
+  context: Record<string, unknown>;
+  supports_refresh: boolean;
+}
+
+export interface ConnectorLink extends AssetConnectorLink {
+  asset: { id: string; name: string; type_key: string; status: string; deleted: boolean };
+}
+
+/** `GET /assets/{id}/sources`. */
+export interface AssetSources {
+  stale: boolean;
+  links: AssetConnectorLink[];
+  fields: Record<string, FieldProvenance>;
+}
+
+/** `POST /assets/{id}/locks`. */
+export interface LockChange {
+  lock?: string[];
+  unlock?: string[];
+  reason?: string | null;
+}
+
+export type ProposalKind = 'create' | 'link';
+export type ProposalStatus = 'open' | 'accepted' | 'rejected' | 'obsolete';
+
+export interface ConnectorProposal {
+  id: string;
+  connector: { id: string; name: string; kind: string };
+  kind: ProposalKind;
+  status: ProposalStatus;
+  type_key: string;
+  type_name: string;
+  external_id: string;
+  name: string;
+  target: { id: string; name: string; type_key: string; status: string } | null;
+  matched_by: string[] | null;
+  values: Record<string, unknown>;
+  changes: ValueChanges;
+  relations: {
+    type_key: string;
+    direction: 'out' | 'in';
+    other: { id: string | null; name: string; type_key: string };
+    resolvable: boolean;
+  }[];
+  redacted_fields: string[];
+  context: Record<string, unknown>;
+  first_run_id: string;
+  last_run_id: string;
+  created_at: string;
+  updated_at: string;
+  decided_by: PrincipalRef | null;
+  decided_at: string | null;
+  decision_comment: string | null;
+  result_asset_id: string | null;
+}
+
+export interface ProposalAccept {
+  overrides?: {
+    name?: string;
+    status?: string;
+    owner_id?: string | null;
+    org_unit_id?: string | null;
+    location_id?: string | null;
+    criticality?: string | null;
+    attributes?: Record<string, unknown>;
+    tags?: string[];
+  };
+  reason?: string | null;
+}
+
+export interface ProposalResult {
+  id: string;
+  ok: boolean;
+  status: number;
+  error: string | null;
+  asset_id: string | null;
+}
+
+export type JobRunStatus = 'queued' | 'running' | 'succeeded' | 'failed' | 'retried' | 'cancelled';
+export const JOB_RUN_STATUSES: JobRunStatus[] = ['queued', 'running', 'succeeded', 'failed', 'retried', 'cancelled'];
+export type JobTrigger = 'schedule' | 'manual' | 'retry' | 'event' | 'cli' | 'system';
+export const JOB_TRIGGERS: JobTrigger[] = ['schedule', 'manual', 'retry', 'event', 'cli', 'system'];
+
+export interface JobRun {
+  id: string;
+  job_id: string;
+  schedule_key: string | null;
+  status: JobRunStatus;
+  trigger: JobTrigger;
+  triggered_by: PrincipalRef | null;
+  attempt: number;
+  max_attempts: number;
+  retry_of: string | null;
+  payload: Record<string, unknown>;
+  result: Record<string, unknown> | null;
+  error: string | null;
+  run_after: string;
+  started_at: string | null;
+  finished_at: string | null;
+  duration_ms: number | null;
+  worker_id: string | null;
+  cancel_requested: boolean;
+  created_at: string;
+  links: { connector_run_id?: string };
+}
+
+export type JobRunSummary = Pick<JobRun, 'id' | 'status' | 'trigger' | 'attempt' | 'started_at' | 'finished_at' | 'duration_ms' | 'error'>;
+
+export interface JobSchedule {
+  /** `job:<job id>` or `connector:<instance id>`. */
+  key: string;
+  job_id: string;
+  owner: { kind: 'job' | 'connector'; id: string; name: string };
+  cron: string;
+  default_cron: string | null;
+  timezone: string;
+  enabled: boolean;
+  /** False for connector schedules. */
+  editable: boolean;
+  next_run_at: string | null;
+  last_enqueued_at: string | null;
+  last_skipped_at: string | null;
+  last_run: JobRunSummary | null;
+}
+
+export interface JobDefinition {
+  id: string;
+  module: string;
+  description: string;
+  enabled: boolean;
+  manual: boolean;
+  payload_schema: SchemaNode | null;
+  timeout_seconds: number;
+  max_attempts: number;
+  default_cron: string | null;
+  schedule: JobSchedule | null;
+  last_run: JobRunSummary | null;
+  active_run: JobRunSummary | null;
+}
+
+export interface RunnerWorker {
+  id: string;
+  hostname: string;
+  pid: number;
+  version: string;
+  in_process: boolean;
+  started_at: string;
+  last_seen_at: string;
+  concurrency: number;
+  running: number;
+  alive: boolean;
+}
+
+export interface RunnerStatus {
+  in_process: boolean;
+  workers: RunnerWorker[];
+  queue: { queued: number; due: number; running: number; failed_24h: number; oldest_due_at: string | null };
+  outbox: { pending: number; retrying: number; dead: number; oldest_pending_at: string | null };
+}
+
+export type EventDeliveryStatus = 'pending' | 'delivered' | 'dead';
+
+export interface EventDelivery {
+  id: number;
+  event_id: number;
+  event_name: string;
+  event_at: string;
+  payload: Record<string, unknown>;
+  subscriber: string;
+  status: EventDeliveryStatus;
+  attempts: number;
+  next_attempt_at: string | null;
+  last_error: string | null;
+  delivered_at: string | null;
+}
+
+export interface EventSubscriber {
+  id: string;
+  module: string;
+  pattern: string;
+  enabled: boolean;
+}

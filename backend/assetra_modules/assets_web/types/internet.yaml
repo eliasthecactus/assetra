@@ -17,6 +17,9 @@ types:
       auto_renew: { type: bool, label: Auto renew }
       dnssec: { type: bool, label: DNSSEC }
       nameservers: { type: fqdn, many: true, label: Name servers }
+      cname: { type: fqdn, label: CNAME target }
+      mail_servers: { type: fqdn, many: true, label: Mail servers }
+      registry_status: { type: string, many: true, label: Registry status }
 
   - key: tls_certificate
     name: TLS certificate
@@ -28,6 +31,12 @@ types:
       issuer: { type: string, label: Issuer }
       valid_from: { type: datetime, label: Valid from }
       valid_to: { type: datetime, label: Valid to, notify_before_days: 30 }
-      key_type: { type: enum, label: Key type, values: [RSA-2048, RSA-3072, RSA-4096, ECDSA-P256, ECDSA-P384, Ed25519] }
+      key_type:
+        type: enum
+        label: Key type
+        values: [RSA-1024, RSA-2048, RSA-3072, RSA-4096, ECDSA-P256, ECDSA-P384, ECDSA-P521, Ed25519, Ed448, other]
       certificate_serial: { type: string, label: Serial number }
       fingerprint_sha256: { type: string, label: SHA-256 fingerprint, unique: true, regex: "[0-9A-Fa-f:]{64,95}" }
+      self_signed: { type: bool, label: Self-signed }
+      signature_algorithm: { type: string, label: Signature algorithm }
+      chain: { type: string, many: true, label: Chain (intermediate subjects) }

@@ -6,7 +6,7 @@ Docker Compose files in `deploy/`. At the end you open `/setup` with a one-time 
 the first administrator. If you only want to look at the code or the API, you can also run Assetra from source.
 
 !!! warning "In active development"
-    Assetra 1.1 is not production-ready yet: APIs, the data model and migrations may still change. Use it for
+    Assetra 1.2 is not production-ready yet: APIs, the data model and migrations may still change. Use it for
     testing and evaluation.
 
 ## Prerequisites
@@ -20,7 +20,7 @@ cd assetra/deploy
 ```
 
 !!! note "Building the image"
-    The compose files reference `ghcr.io/eliasthecactus/assetra:1.1`, the image CI publishes for release tags, and
+    The compose files reference `ghcr.io/eliasthecactus/assetra:1.2`, the image CI publishes for release tags, and
     contain a `build` section that points at `deploy/Dockerfile`. The commands below use `--build`, which builds the
     image locally from your checkout; the first build takes a few minutes (it compiles the Angular SPA and installs
     the Python dependencies). To use the published image instead, run `docker compose pull` and leave out `--build`.

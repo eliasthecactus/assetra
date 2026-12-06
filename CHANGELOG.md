@@ -4,6 +4,42 @@ All notable changes to Assetra are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.2.0] - 2026-12-06
+
+First release of phase 2 ("data in"): connectors that keep the inventory up to date.
+
+### Added
+
+- **Job runner:** scheduled and on-demand background jobs stored in the database, with cron schedules (time zone aware), retries with backoff, timeouts and run history. Safe with several workers on PostgreSQL; no extra service. Runs inside the server by default, or in separate `assetra worker` processes. Administration > Jobs shows schedules, runs and runners.
+- **Durable events:** domain events are written to an outbox in the same transaction and delivered at least once to durable subscribers, with retries and a dead-letter list.
+- **Connector framework:** connector instances with a configuration form generated from the connector's schema, encrypted secrets, schedules, test connection, dry run (exact preview) and run history with counts and logs. Connectors reach only their configured hosts, through the SSRF guard with IP pinning. Connectors can be declared in `assetra.yaml`.
+- **Reconciliation engine:** ordered match rules per type, the field option **Source of truth** (manual, a connector kind or a connector instance), field locks against overwrite, propose mode with a review queue, stale detection (missing objects are flagged, never deleted) and relations with origin. A second run over unchanged data writes nothing.
+- **TLS connector (`conn_tls`):** reads certificates from configured endpoints, including expired and self-signed ones, and creates or updates TLS certificate assets with expiry, issuer, key type and chain, linked to the endpoint's asset.
+- **DNS connector (`conn_dns`):** registrar, expiry, name servers and DNSSEC from RDAP, and A/AAAA/CNAME/MX lookups that create IP address assets and resolves-to relations. New domains are checked as soon as they are created.
+- **In the UI:** Connectors, Review queue and Jobs pages; a Sources tab, provenance indicators and field locks on assets; a stale badge and stale/connector filters (also as filter expression keywords `stale:` and `connector:`); a Source of truth picker in the type designer; a hint when you edit a field a connector will overwrite, with "Lock after save".
+- New permissions: `connectors:read`, `connectors:manage`, `connectors:run`, `connectors:review`, `admin.jobs:read`, `admin.jobs:manage`.
+- New CLI commands: `assetra worker`, `assetra jobs ...`, `assetra events ...`, `assetra connectors ...`.
+
+### Changed
+
+- Internet assets module 1.1.0: TLS certificates gain self-signed, signature algorithm and chain fields, and the key type list gains RSA-1024, ECDSA-P521, Ed448 and other; domains gain CNAME, mail servers and registry status.
+- 409 responses carry a `code` member (`version_conflict`, `kind_unavailable`, `run_active` and others) so clients can tell conflicts apart.
+- The audit log export has a `context` column (connector, run, proposal).
+- `assetra rotate-key` also re-encrypts connector secrets.
+- New environment variables for the job runner, retention, time zone and outbound deny list (see the documentation).
+
+### Database migrations
+
+Core migrations `core_0003` and `core_0004` add the job, outbox, connector, provenance and proposal tables. They run automatically at startup.
+
+### Known limitations
+
+- More connectors (Microsoft Graph, CSV folders, LDAP, VMware, REST) follow in 1.3 and 1.4.
+- The no-escalation check compares permission strings and ignores scopes.
+- No API or UI to create local users or groups; enabling a module through the CLI needs a restart.
+- Login rate limits are kept in memory per process.
+- No forwarding of the audit log to a SIEM yet.
+
 ## [1.1.0] - 2026-12-05
 
 ### Behaviour changes
@@ -121,6 +157,7 @@ It is applied automatically at startup.
 First release. See the
 [release notes](https://github.com/eliasthecactus/assetra/releases/tag/v1.0.0).
 
+[1.2.0]: https://github.com/eliasthecactus/assetra/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/eliasthecactus/assetra/compare/v1.0.1...v1.1.0
 [1.0.1]: https://github.com/eliasthecactus/assetra/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/eliasthecactus/assetra/releases/tag/v1.0.0

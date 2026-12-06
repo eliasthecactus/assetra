@@ -20,13 +20,13 @@ through a documented REST API.
 | Persona | Main questions | What helps in 1.x |
 | --- | --- | --- |
 | IT professional | What do we have, where does it run, what depends on it? | Fast search, filter expressions, bulk edit, CSV/JSON import, relations and impact view |
-| Security professional | What is exposed, unowned, expiring or unclassified? | Confidential fields, protection requirements (CIA), filters on owner and dates, full history |
+| Security professional | What is exposed, unowned, expiring or unclassified? | Confidential fields, protection requirements (CIA), filters on owner and dates, certificate and domain expiry read by connectors, full history |
 | CISO | Are our crown jewels known, owned, protected and reviewed? | ISMS overview with crown jewels, ownership and classification coverage |
 | Auditor | Who changed what, when and why? | Read-only roles, tamper-evident history, audit log export |
 
 Read [Getting started](getting-started/index.md) for a reading path per persona.
 
-## What version 1.1 contains
+## What version 1.2 contains
 
 - **Asset engine**: built-in and custom asset types with inheritance, typed attributes (20 field types),
   lifecycle states, owners, org units, locations, criticality and tags.
@@ -49,8 +49,16 @@ Read [Getting started](getting-started/index.md) for a reading path per persona.
 - **Configuration as code** (new in 1.1): an optional `assetra.yaml` declares settings, modules, identity
   providers with role mapping, custom roles, org units, tags and custom types; applied at every start, idempotent
   and audited. See [Configuration as code](admin/configuration-as-code.md).
+- **Connectors** (new in 1.2): keep parts of the inventory up to date from a source. The TLS connector reads the
+  certificates served on your endpoints, the DNS connector checks domains (registration data via RDAP, DNS records,
+  IP addresses). Runs match objects to assets, write values with per-field provenance, respect field locks and the
+  field's source of truth, add relations, flag assets that disappeared as stale and can propose changes for review
+  instead of applying them. Every run can be tried as a dry run first. See
+  [First connectors](getting-started/connectors.md) and [Connectors](admin/connectors.md).
+- **Job runner** (new in 1.2): schedules, connector runs and durable event delivery, inside the server or as
+  separate `assetra worker` processes. See [Jobs and events](admin/jobs.md).
 
-Not in 1.x yet: connectors, LDAP, the graph explorer, MCP, risk register, notifications and the other items listed in
+Not in 1.x yet: connectors beyond TLS and DNS, LDAP, the graph explorer, MCP, risk register, notifications and the other items listed in
 the [Roadmap](roadmap.md).
 
 ## Quick links
@@ -77,7 +85,7 @@ the [Roadmap](roadmap.md).
 
     ---
 
-    Lists, filters, bulk edit, relations, history, import and export.
+    Lists, filters, bulk edit, relations, history, review queue, import and export.
 
     [User guide](user-guide/index.md)
 
@@ -85,9 +93,9 @@ the [Roadmap](roadmap.md).
 
     ---
 
-    Sign-in with your identity provider, roles and scopes, modules and the audit log.
+    Sign-in with your identity provider, roles and scopes, modules, connectors, jobs and the audit log.
 
-    [Administration](admin/index.md)
+    [Administration](admin/index.md) · [First connectors](getting-started/connectors.md)
 
 -   **Operate**
 

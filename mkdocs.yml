@@ -80,12 +80,14 @@ nav:
       - Quick start: getting-started/quick-start.md
       - First-time setup: getting-started/first-setup.md
       - Concepts: getting-started/concepts.md
+      - First connectors: getting-started/connectors.md
   - User guide:
       - user-guide/index.md
       - Working with assets: user-guide/assets.md
       - Search and filters: user-guide/search-and-filters.md
       - Relations and impact: user-guide/relations-and-impact.md
       - History: user-guide/history.md
+      - Review queue: user-guide/review-queue.md
       - Import and export: user-guide/import-export.md
       - Type designer: user-guide/type-designer.md
       - ISMS: user-guide/isms.md
@@ -102,6 +104,8 @@ nav:
       - Modules: admin/modules.md
       - Audit log: admin/audit-log.md
       - Configuration as code: admin/configuration-as-code.md
+      - Connectors: admin/connectors.md
+      - Jobs and events: admin/jobs.md
   - Operations:
       - operations/index.md
       - Deployment with Docker: operations/deployment.md
@@ -135,6 +139,7 @@ nav:
       - Architecture: development/architecture.md
       - Local setup: development/local-setup.md
       - Testing: development/testing.md
+      - "Phase 2 design (1.2)": development/phase-2-design.md
       - Writing a module: module-development.md
       - Contributing: development/contributing.md
       - Decision records:
@@ -145,4 +150,6 @@ nav:
           - "0004 Tamper-evident history": adr/0004-tamper-evident-history.md
           - "0005 Licensing": adr/0005-licensing.md
           - "0006 Content Security Policy": adr/0006-content-security-policy.md
+          - "0007 Job runner and outbox": adr/0007-job-runner-and-outbox.md
+          - "0008 Connectors and reconciliation": adr/0008-connectors-and-reconciliation.md
   - Roadmap: roadmap.md

@@ -8,7 +8,7 @@ import { adminStorage, BACKEND_DIR, BASE_URL, backendEnv, PORT } from './e2e/sup
  * End-to-end tests against the real backend serving the production build (`npm run build` first).
  * Every run gets a fresh SQLite database and data directory; workers inherit the directory through
  * ASSETRA_E2E_DIR (support.ts reads it lazily). The suites share one instance and run in order: setup → login →
- * the app suites (admin, assets, bulk, import, isms, types; alphabetical, one worker).
+ * the app suites (admin, assets, bulk, connectors, import, isms, types; alphabetical, one worker).
  */
 process.env['ASSETRA_E2E_DIR'] ??= mkdtempSync(join(tmpdir(), 'assetra-e2e-'));
 mkdirSync(join(process.env['ASSETRA_E2E_DIR'], 'data'), { recursive: true });
@@ -42,7 +42,7 @@ export default defineConfig({
     },
     {
       name: 'app',
-      testMatch: /(admin|assets|bulk|import|isms|types)\.spec\.ts/,
+      testMatch: /(admin|assets|bulk|connectors|import|isms|types)\.spec\.ts/,
       dependencies: ['login'],
       use: { ...devices['Desktop Chrome'], storageState: adminStorage() },
     },

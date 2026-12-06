@@ -87,7 +87,13 @@ AuditExporter = Annotated[AuthContext, Depends(require("audit:export"))]
 AnyAdmin = Annotated[
     AuthContext,
     Depends(
-        require_any("admin.auth:manage", "admin.roles:manage", "admin.modules:manage", "admin.users:manage")
+        require_any(
+            "admin.auth:manage",
+            "admin.roles:manage",
+            "admin.modules:manage",
+            "admin.users:manage",
+            "connectors:manage",
+        )
     ),
 ]
 Limit = Annotated[int, Query(ge=1, le=500)]
@@ -926,6 +932,7 @@ AUDIT_CSV_COLUMNS = (
     "token_id",
     "prev_hash",
     "hash",
+    "context",
 )
 _FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
 
@@ -953,6 +960,7 @@ def audit_row(ev: ChangeEvent, diff: dict[str, Any] | None = None) -> dict[str, 
         "token_id": ev.token_id,
         "prev_hash": ev.prev_hash,
         "hash": ev.hash,
+        "context": ev.context,
     }
 
 
@@ -995,6 +1003,8 @@ async def stream_audit(
             for ev, diff in zip(rows, diffs, strict=True):
                 row = audit_row(ev, diff)
                 row["diff"] = json.dumps(row["diff"], sort_keys=True, ensure_ascii=False, default=str)
+                if row["context"] is not None:
+                    row["context"] = json.dumps(row["context"], sort_keys=True, ensure_ascii=False)
                 writer.writerow([csv_safe(row[c]) for c in AUDIT_CSV_COLUMNS])
             yield buf.getvalue()
         else:

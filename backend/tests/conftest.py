@@ -5,8 +5,10 @@ Set ``ASSETRA_TEST_DB=sqlite`` to skip PostgreSQL (fast local loop), ``=postgres
 
 from __future__ import annotations
 
+import ipaddress
 import os
 import shutil
+import socket
 import subprocess
 from collections.abc import AsyncIterator, Iterator
 from pathlib import Path
@@ -95,6 +97,7 @@ def settings(database_url: str, tmp_path: Path) -> Settings:
         ASSETRA_BASE_URL="http://testserver",
         ASSETRA_DATA_DIR=tmp_path / "data",
         ASSETRA_LOG_JSON=False,
+        ASSETRA_JOBS_ENABLED=False,  # tests drive the runner themselves (tests/core/jobs)
     )
 
 
@@ -141,3 +144,43 @@ def _reset_auth_state() -> Iterator[None]:
     oidc.cache.clear()
     yield
     oidc.transport = None
+
+
+_real_getaddrinfo = socket.getaddrinfo
+_real_create_connection = socket.create_connection
+
+
+def _loopback_only(host: Any) -> None:
+    if host is None:
+        return
+    name = host.decode() if isinstance(host, bytes) else str(host)
+    name = name.strip("[]").rstrip(".").lower()
+    if name in ("localhost", "") or name.endswith(".localhost"):
+        return
+    try:
+        if ipaddress.ip_address(name.split("%", 1)[0]).is_loopback:
+            return
+    except ValueError:
+        pass
+    raise socket.gaierror(socket.EAI_NONAME, f"network access to {name} is disabled in tests")
+
+
+@pytest.fixture(autouse=True, scope="session")
+def _no_internet() -> Iterator[None]:
+    """No test reaches the internet: name resolution and plain connects only for loopback destinations."""
+
+    def getaddrinfo(host: Any, *args: Any, **kwargs: Any) -> Any:
+        _loopback_only(host)
+        return _real_getaddrinfo(host, *args, **kwargs)
+
+    def create_connection(address: Any, *args: Any, **kwargs: Any) -> Any:
+        _loopback_only(address[0])
+        return _real_create_connection(address, *args, **kwargs)
+
+    socket.getaddrinfo = getaddrinfo  # type: ignore[assignment]
+    socket.create_connection = create_connection  # type: ignore[assignment]
+    try:
+        yield
+    finally:
+        socket.getaddrinfo = _real_getaddrinfo
+        socket.create_connection = _real_create_connection

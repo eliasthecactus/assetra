@@ -23,6 +23,7 @@ from assetra.api.routers import (
     assets,
     auth,
     importexport,
+    jobs,
     meta,
     org_units,
     principals,
@@ -34,11 +35,16 @@ from assetra.api.routers import (
     types,
     views,
 )
+from assetra.api.routers import (
+    connectors as connectors_router,
+)
 from assetra.config import Settings, get_settings
-from assetra.core import events, migrate
+from assetra.core import connectors, events, migrate, outbound
 from assetra.core.auth import bootstrap
 from assetra.core.db import Database
 from assetra.core.errors import AssetraError, TooManyRequests
+from assetra.core.jobs.runner import JobRunner
+from assetra.core.jobs.schedules import sync_schedules
 from assetra.core.logging import configure_logging
 from assetra.core.modules import ModuleManager
 from assetra.core.runtime import Runtime, set_runtime
@@ -64,6 +70,8 @@ CORE_ROUTERS = (
     org_units.router,
     principals.router,
     views.router,
+    jobs.router,
+    connectors_router.router,
 )
 
 
@@ -71,6 +79,7 @@ async def start_runtime(settings: Settings, modules: ModuleManager | None = None
     """Migrate, load module state, sync type definitions, seed roles. Shared by app and CLI."""
     db = Database(settings.effective_database_url())
     modules = modules or ModuleManager.discover()
+    outbound.set_deny_cidrs(settings.outbound_deny_cidrs)
     if settings.run_migrations_on_start:
         await asyncio.to_thread(migrate.upgrade, settings, ["core"], modules)
     async with db.sessionmaker() as s:
@@ -81,7 +90,9 @@ async def start_runtime(settings: Settings, modules: ModuleManager | None = None
     async for s in db.write_session():
         await sync_definitions(s, modules)
         await bootstrap.initialise(s, settings, modules)
+        await sync_schedules(s, modules, settings)
         await s.commit()
+    connectors.install(modules)
     # Handlers of every installed module are subscribed once and gated on the enabled flag,
     # so enabling or disabling a module at runtime needs no re-subscription.
     events.bus.clear()
@@ -118,9 +129,16 @@ def create_app(settings: Settings | None = None, modules: ModuleManager | None =
             await rt.db.dispose()
             raise
         app.state.runtime = rt
+        runner: JobRunner | None = None
+        if settings.jobs_enabled:
+            runner = JobRunner(rt, in_process=True)
+            runner.start()
+        app.state.job_runner = runner
         try:
             yield
         finally:
+            if runner is not None:
+                await runner.stop()
             events.bus.clear()
             await rt.db.dispose()
 

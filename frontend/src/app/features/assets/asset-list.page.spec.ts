@@ -27,6 +27,7 @@ const asset = (id: string, name: string): Asset => ({
   attributes: {},
   redacted_fields: [],
   sources: {},
+  stale: false,
   tags: [],
   created_at: '2026-01-01T00:00:00Z',
   updated_at: '2026-01-01T00:00:00Z',
@@ -150,6 +151,22 @@ describe('AssetListPage URL sync', () => {
     await settle();
     expect(lastQuery()).toMatchObject({ sort: 'name', cursor: 'cursor-2' });
     expect(el().querySelector('[data-testid="asset-link"]')!.textContent).toContain('web02');
+  });
+
+  it('passes the stale and connector filters from the URL to the API and shows the stale badge', async () => {
+    list.mockResolvedValue(page([{ ...asset('a1', 'web01'), stale: true }, asset('a2', 'web02')]));
+    await open('/assets?stale=true&connector=tls-internal');
+    expect(lastQuery()).toMatchObject({ stale: true, connector: 'tls-internal' });
+    const badges = el().querySelectorAll('[data-testid="asset-stale-badge"]');
+    expect(badges.length).toBe(1);
+  });
+
+  it('writes the stale filter into the URL', async () => {
+    const component = (await open('/assets')) as unknown as Updatable;
+    component.update({ stale: 'false' });
+    await settle();
+    expect(router.url).toBe('/assets?stale=false');
+    expect(lastQuery().stale).toBe(false);
   });
 
   it('shows a rejected filter expression next to the filter input', async () => {

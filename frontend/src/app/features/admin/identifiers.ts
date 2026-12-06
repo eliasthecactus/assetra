@@ -36,3 +36,15 @@ export function suggestAuthSourceId(name: string): string {
     .slice(0, 63)
     .replace(/-+$/, '');
 }
+
+/** Connector instance id (since 1.2): same slug rule as auth source ids (`^[a-z][a-z0-9_-]{1,62}$`). */
+export const CONNECTOR_ID = /^[a-z][a-z0-9_-]{1,62}$/;
+
+export function isConnectorId(value: string): boolean {
+  return CONNECTOR_ID.test(value);
+}
+
+/** Connector id proposed from its name (`Internal TLS endpoints` → `internal-tls-endpoints`). */
+export function suggestConnectorId(name: string): string {
+  return suggestAuthSourceId(name);
+}

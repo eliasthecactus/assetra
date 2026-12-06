@@ -44,10 +44,24 @@ class BlockedDestination(ValueError):
     """The URL points at an address outbound calls must not reach."""
 
 
+IPNetwork = ipaddress.IPv4Network | ipaddress.IPv6Network
+# Extra blocked ranges from ASSETRA_OUTBOUND_DENY_CIDRS (set at start by ``set_deny_cidrs``).
+_deny_networks: tuple[IPNetwork, ...] = ()
+
+
+def set_deny_cidrs(cidrs: Iterable[str]) -> None:
+    """Block these ranges for every outbound call (OIDC and connectors) in addition to the built-in rules."""
+    global _deny_networks
+    _deny_networks = tuple(ipaddress.ip_network(c, strict=False) for c in cidrs)
+
+
 def address_blocked(addr: IPAddress) -> str | None:
     """Reason why ``addr`` is not a permitted destination, or None."""
     if isinstance(addr, ipaddress.IPv6Address) and addr.ipv4_mapped is not None:
         return address_blocked(addr.ipv4_mapped)
+    for net in _deny_networks:
+        if addr.version == net.version and addr in net:
+            return "address in ASSETRA_OUTBOUND_DENY_CIDRS"
     if addr in _METADATA_ADDRESSES:
         return "cloud metadata address"
     if addr.is_link_local:

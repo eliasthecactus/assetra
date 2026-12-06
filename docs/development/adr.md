@@ -13,6 +13,8 @@ a decision of that weight (see [Contributing](contributing.md#architecture-decis
 | [0004](../adr/0004-tamper-evident-history.md) | Hash-chained change history | Accepted (2026-12-03) | Every change appended to `change_event` in the same transaction, each row hashing its predecessor; verified by `assetra audit verify` |
 | [0005](../adr/0005-licensing.md) | Licensing | Accepted (2026-12-03) | Assetra under AGPL-3.0-only; future extension SDKs under Apache-2.0; no redistribution of licensed standard texts |
 | [0006](../adr/0006-content-security-policy.md) | Static Content Security Policy, inline styles allowed | Accepted (2026-12-04) | No inline scripts; `'unsafe-inline'` for styles only because PrimeNG injects runtime styles; separate policy for the Swagger UI page |
+| [0007](../adr/0007-job-runner-and-outbox.md) | Database-backed job runner and durable event outbox | Accepted (2026-12-05) | Jobs queued in `job_run` and claimed with leases (`SKIP LOCKED` on PostgreSQL), cron schedules without a leader (cronsim), in-process runner or `assetra worker`; every domain event also written to an outbox in the same transaction and delivered at least once to durable subscribers |
+| [0008](../adr/0008-connectors-and-reconciliation.md) | Connector framework and reconciliation engine | Accepted (2026-12-05) | Kinds from modules, instances as data with encrypted secrets; plan/apply runs with exact dry runs; external id links and ordered match rules; per-field `source_of_truth` and locks; propose mode for identity decisions; stale as a flag; connector relations with provenance |
 
 The specification (`spec.md`, section 24) lists further product decisions for 1.0, such as Python with FastAPI,
 PrimeNG, single tenancy and the search strategy.

@@ -221,7 +221,7 @@ These are the keys of a field definition. In the type designer they appear under
 | `sensitivity` | **Sensitivity** | all | `public`, `internal` (default) or `confidential`. See below. |
 | `notify_before_days` | **Notify days before the date** | `date`, `datetime` | 0 to 3'650. Stored for future notifications; no effect in 1.0. |
 | `ai_excluded` | **Exclude from AI** | all | Stored for future AI features; no effect in 1.0. |
-| `source_of_truth` | **Source of truth** | all | Connector whose value should win, e.g. `connector:intune`. Stored for future connectors; no effect in 1.0. |
+| `source_of_truth` | **Source of truth** | all | Since 1.2: which connectors may write the field. Not set (default): any connector; a value held by another connector that is enabled and still reports the asset is kept. `manual`: no connector (matching on the field stays possible). `kind:<kind>`: only instances of that kind. `connector:<instance id>`: only that instance. Except with `manual`, connectors overwrite manual values unless the field is locked on the asset. Checked when the type is saved (`422` on `fields.<name>.source_of_truth`, "must be null, 'manual', 'kind:<connector kind>' or 'connector:<instance id>'"); existence of the kind or instance is not checked. Stored values with invalid syntax count as `manual`. The type designer sets it on custom types and custom fields; the 1.2 connectors write only module fields. See [Type designer](../user-guide/type-designer.md#source-of-truth). |
 
 Example in a module's type YAML:
 

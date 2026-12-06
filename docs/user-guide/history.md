@@ -37,9 +37,11 @@ The timeline loads 50 events at a time; **Load more** fetches older ones.
 | `ui` | **UI** | A signed-in user in the web interface (session) |
 | `api` | **API** | A personal API token or a service account token |
 | `import` | **Import** | A CSV or JSON import |
-| `cli` | `cli` | The `assetra` command-line tool on the server |
+| `cli` | **CLI** | The `assetra` command-line tool on the server |
+| `config` | **assetra.yaml** | [Configuration as code](../admin/configuration-as-code.md) |
 | `system` | **System** | Assetra itself |
 | `setup` | **Setup** | The setup wizard |
+| `connector:<instance id>` | the connector's name | A connector run (since 1.2), see [Connector changes](#connector-changes) |
 
 ### Diff keys
 
@@ -72,6 +74,27 @@ action label:
     - **Details:** expands the full diff with the keys `status`, `requested`, `before` and `after`.
 
     See [Crown jewels and approval](isms.md#crown-jewels-and-approval).
+
+### Connector changes
+
+Since 1.2, connectors write to assets like any other source, and their changes appear in the same timeline:
+
+- **Values written by a run** appear as **Created** or **Updated**. The actor and the source are the connector's
+  name (the source is stored as `connector:<instance id>`), followed by a **Connector run** link that opens the run
+  with all its changes and its log (the run page needs `connectors:read`).
+- **Relations created or removed by a run** appear like other relation events, with the same run link.
+- **Accepted proposals** from the [review queue](review-queue.md) appear as a change by the reviewer (source
+  **UI** or **API**), marked "from an accepted proposal" and linked to the run that proposed it. The decision itself
+  is an event labelled **Proposal accepted** or **Proposal rejected** (actions `accepted`, `rejected`) with the keys `status`, `kind`, `type_key` and `external_id`.
+- **Locks**: locking and unlocking fields appear as **Fields locked** and **Fields unlocked**, with the person
+  who did it, the key `fields` (the locked or unlocked field names) and the reason. See
+  [Locking fields](assets.md#locking-fields).
+- **Stale links**: when a link becomes stale or is reported again, the timeline shows **Marked as stale**
+  (with `missed_runs`) and **No longer stale**, with the keys `connector_id`, `type_key` and `external_id`.
+
+A run that changes nothing (the source
+reports the same data as before) writes no history at all, so a connector that runs every hour does not fill the
+timeline.
 
 ### Confidential values
 

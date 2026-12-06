@@ -52,7 +52,7 @@
   <nav class="sidebar" [attr.aria-label]="'shell.mainNavigation' | t">
     <ul>
       @for (item of main(); track item.route) {
-        <li>
+        <li [class.child]="item.child">
           <a
               [routerLink]="item.route"
               routerLinkActive="active"
@@ -60,6 +60,9 @@
               ariaCurrentWhenActive="page"
             >
             <i [class]="item.icon" aria-hidden="true"></i>{{ item.label }}
+            @if (item.badge) {
+              <span class="nav-badge" [attr.aria-label]="'nav.openCount' | t: { n: item.badge }" data-testid="nav-badge">{{ item.badge }}</span>
+            }
           </a>
         </li>
       }

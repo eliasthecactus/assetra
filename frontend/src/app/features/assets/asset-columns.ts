@@ -22,6 +22,7 @@ export const CORE_COLUMNS: ColumnDef[] = [
   { id: 'tags', label: 'assets.col.tags', translate: true },
   { id: 'updated_at', label: 'assets.col.updatedAt', translate: true, sort: 'updated_at' },
   { id: 'created_at', label: 'assets.col.createdAt', translate: true, sort: 'created_at' },
+  { id: 'stale', label: 'assets.col.stale', translate: true },
 ];
 
 export const DEFAULT_COLUMNS = ['type', 'status', 'owner', 'criticality', 'updated_at'];

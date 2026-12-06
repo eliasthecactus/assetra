@@ -20,7 +20,9 @@ Version 1.0 contains: core asset engine (built-in and custom types, attributes, 
 ownership), tamper-evident history and audit log, local bootstrap admin with TOTP, OIDC (Entra ID, Authentik,
 Keycloak), API tokens, RBAC with scopes, REST API with OpenAPI, CSV/JSON import and export, the Angular UI (generic
 list/detail/forms, search, type designer, import wizard, admin) and ISMS basics (CIA protection requirements with
-inheritance, owner, criticality).
+inheritance, owner, criticality). 1.1 adds configuration as code (`assetra.yaml`). 1.2 adds a job runner, connectors
+with a reconciliation engine (source of truth per field, field locks, review queue, stale detection) and the first
+connectors: TLS certificates and DNS/RDAP. See the [changelog](CHANGELOG.md).
 
 ## Run it
 
@@ -67,6 +69,9 @@ Everything except the following lives in the database and the admin UI.
 | `ASSETRA_MAX_IMPORT_BYTES` | 20 MiB | Import size limit |
 | `ASSETRA_CONFIG_FILE` | – | Optional `assetra.yaml` applied at every start (configuration as code) |
 | `ASSETRA_CONFIG_STRICT` | `true` | Refuse to start when `assetra.yaml` is invalid; `false` logs the error and starts anyway |
+| `ASSETRA_JOBS_ENABLED` | `true` | Run the job runner (schedules, connector runs) in the server process; `false` when separate `assetra worker` processes do it |
+| `ASSETRA_TIMEZONE` | `UTC` | Time zone for job schedules and new connector instances, e.g. `Europe/Zurich` |
+| `ASSETRA_OUTBOUND_DENY_CIDRS` | – | Extra networks connectors must never reach, on top of the built-in blocks |
 | `ASSETRA_METRICS` | `false` | Expose Prometheus metrics at `/metrics` |
 | `ASSETRA_LOG_LEVEL` / `ASSETRA_LOG_JSON` | `INFO` / `true` | JSON logs to stdout with request IDs |
 | `ASSETRA_MIGRATE_ON_START` | `true` | Run migrations (core, then enabled modules) at start |
@@ -90,7 +95,12 @@ are recorded in the history with source `cli`.
 | `audit verify` | Verify the history hash chain (exit code 2 on tampering) |
 | `backup [--out FILE\|DIR]` | Archive with database (SQLite online backup or `pg_dump`), uploaded files and the key fingerprint; default `<data dir>/backups/` |
 | `restore <archive> [--yes] [--ignore-key-mismatch]` | Replace database and files with a backup; stop the server first |
-| `rotate-key --new-key-file FILE` | Re-encrypt TOTP seeds and OIDC client secrets under a new `ASSETRA_SECRET_KEY` |
+| `rotate-key --new-key-file FILE` | Re-encrypt TOTP seeds, OIDC client secrets and connector secrets under a new `ASSETRA_SECRET_KEY` |
+| `config validate\|apply [--dry-run]\|export` | Configuration as code (`assetra.yaml`) |
+| `worker [--concurrency N]` | Job runner without the web server (PostgreSQL; set `ASSETRA_JOBS_ENABLED=false` on the servers) |
+| `jobs list\|runs\|run\|retry\|cancel` | Inspect and run background jobs |
+| `events deliveries\|retry` | Durable event deliveries |
+| `connectors list\|test\|run [--dry-run]` | Connector instances |
 | `openapi --out FILE` | Write the OpenAPI document (no database needed; used by `npm run api:generate` and CI) |
 
 Backups never contain the secret key; store it separately. `restore` refuses an archive made with another key unless

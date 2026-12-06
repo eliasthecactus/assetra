@@ -217,7 +217,7 @@ async def test_sparse_fields(inventory: dict[str, Any]) -> None:
     c = inventory["client"]
     page = (await c.get(f"{API}/assets", params={"fields": "name,attr.os", "type": "workstation"})).json()
     first = page["items"][0]
-    assert set(first) == {"id", "type_key", "version", "name", "attributes", "redacted_fields"}
+    assert set(first) == {"id", "type_key", "version", "name", "attributes", "redacted_fields", "stale"}
     assert first["attributes"] == {"os": "Windows"}
     one = (await c.get(f"{API}/assets/{inventory['b']['id']}", params={"fields": "status"})).json()
-    assert set(one) == {"id", "type_key", "version", "status"}
+    assert set(one) == {"id", "type_key", "version", "status", "stale"}

@@ -31,7 +31,7 @@ term     := field ":" value                   # equals
           | "has:" field | "missing:" field   # value set / not set
           | value                             # free-text search
 field    := type | status | name | owner | org_unit | location | criticality | tag
-          | created_at | updated_at | attr.<field name>
+          | created_at | updated_at | stale | connector | attr.<field name>
 value    := bare word | "double-quoted string"
 ```
 
@@ -84,6 +84,10 @@ with "operator '~' is not supported for criticality".
 | `criticality` | `low`, `medium`, `high`, `very_high` | `:` `=` `!=` `>` `>=` `<` `<=` | Comparisons follow the order low < medium < high < very_high. Assets **without** criticality never match a comparison: `criticality<medium` matches only `low`. Use `missing:criticality` for them. |
 | `tag` | tag name | `:` `=` `!=` | Assets carrying the tag; name ignores case. |
 | `created_at`, `updated_at` | `YYYY-MM-DD` or ISO 8601 timestamp | `:` `=` `!=` `>` `>=` `<` `<=` | A date means the whole day in UTC: `created_at:2026-12-04` is that day, `created_at>2026-12-04` is from 5 December on, `created_at<=2026-12-04` up to the end of 4 December. A timestamp without offset is UTC. |
+| `stale` | `true` or `false` | `:` `=` `!=` | Since 1.2. `stale:true` matches assets that have at least one connector link and whose links are all stale (the **Stale** tag, `Asset.stale` in the API). `stale:false` matches every other asset, including assets without any connector link. `stale!=true` is the same as `stale:false`. |
+| `connector` | connector instance ID | `:` `=` `!=` | Since 1.2. Assets linked to this connector instance, fresh or stale. `connector!=x` matches assets without a link to `x`. The ID is compared exactly; an unknown ID matches nothing (no error). |
+
+An attribute named `stale` or `connector` is still reachable as `attr.stale` / `attr.connector`.
 
 ## Attribute fields
 
@@ -119,6 +123,7 @@ of them (`~`), otherwise text.
 | `owner`, `org_unit`, `location`, `criticality` | the property is set |
 | `tag` | the asset has at least one tag |
 | `type`, `status`, `name`, `created_at`, `updated_at` | always set: `has:` matches every asset, `missing:` none |
+| `stale`, `connector` | not allowed: "has:/missing: do not apply to stale" (or `connector`); use `connector!=x` or `stale:false` |
 
 ## Missing values
 
@@ -200,6 +205,8 @@ An invalid expression returns `422` with a problem document. The message names t
 | `invalid date 'x'` | not a date or timestamp | `created_at>2026-13-01` |
 | `<name> expects a number` | non-numeric value for a number field | `attr.cpu_cores>abc` |
 | `<name> expects true or false with ':' or '!='` | wrong value or operator for a yes/no field | `attr.sso:yes` |
+| `stale expects true or false` | other value for `stale` (since 1.2) | `stale:yes` |
+| `has:/missing: do not apply to <field>` | `has:` or `missing:` on `stale` or `connector` (since 1.2) | `missing:connector` |
 
 In the asset list the error appears under the **Filter expression** field and the list stays empty.
 
@@ -212,6 +219,8 @@ the same rules as `field:value`:
 | --- | --- |
 | `type=laptop,desktop` | `(type:laptop OR type:desktop)` |
 | `status=`, `owner=`, `org_unit=`, `location=`, `tag=`, `criticality=` | same, comma-separated values are alternatives |
+| `stale=true`, `stale=false` | `stale:true`, `stale:false` (`GET /assets` only, since 1.2) |
+| `connector=<id>` | `connector:<id>` (`GET /assets` only, since 1.2) |
 | `attr.<name>=value` | `attr.<name>:"value"` (commas are part of the value) |
 | `q=text` | free text |
 
@@ -247,3 +256,7 @@ example `criticality: criticality must be one of low, medium, high, very_high`.
 | Created this month | `created_at>=2026-12-01` |
 | Changed in the last hour of 3 December (UTC) | `updated_at>="2026-12-03T23:00:00Z" updated_at<2026-12-04` |
 | Name contains "erp" and free text "licence" | `name~erp licence` |
+| Assets no connector reports any more | `stale:true` |
+| Certificates from the connector `tls-internal` that are stale | `type:tls_certificate connector:tls-internal stale:true` |
+| Domains not linked to the connector `dns-public` | `type:domain connector!=dns-public` |
+| Assets reported by either of two connectors | `(connector:tls-internal OR connector:tls-dmz)` |

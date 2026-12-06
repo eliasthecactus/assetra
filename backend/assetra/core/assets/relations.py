@@ -38,7 +38,13 @@ def _event(name: str, ctx: AuthContext, payload: dict[str, Any]) -> events.Domai
     return events.DomainEvent(name=name, payload=payload, actor_id=ctx.principal_id, source=ctx.source)
 
 
-def relation_view(reg: TypeRegistry, rel: Relation, asset_id: str, other: Asset) -> dict[str, Any]:
+def relation_view(
+    reg: TypeRegistry,
+    rel: Relation,
+    asset_id: str,
+    other: Asset,
+    reported_by: list[dict[str, str]] | None = None,
+) -> dict[str, Any]:
     rt = reg.relation_types.get(rel.type_key)
     out = rel.from_id == asset_id
     label = (rt.name if out else rt.inverse_name) if rt else rel.type_key
@@ -52,7 +58,29 @@ def relation_view(reg: TypeRegistry, rel: Relation, asset_id: str, other: Asset)
         "valid_from": rel.valid_from,
         "valid_to": rel.valid_to,
         "created_at": rel.created_at,
+        "origin": "connector" if rel.origin else "manual",
+        "reported_by": reported_by or [],
     }
+
+
+async def reporters(session: AsyncSession, relation_ids: Sequence[str]) -> dict[str, list[dict[str, str]]]:
+    """Connector instances currently reporting each relation (``RelationView.reported_by``)."""
+    from assetra.core.models import ConnectorInstance, RelationSource
+
+    out: dict[str, list[dict[str, str]]] = {}
+    ids = list(relation_ids)
+    for i in range(0, len(ids), _CHUNK):
+        rows = (
+            await session.execute(
+                select(RelationSource.relation_id, ConnectorInstance.id, ConnectorInstance.name)
+                .join(ConnectorInstance, ConnectorInstance.id == RelationSource.instance_id)
+                .where(RelationSource.relation_id.in_(ids[i : i + _CHUNK]))
+                .order_by(ConnectorInstance.name)
+            )
+        ).all()
+        for rid, cid, cname in rows:
+            out.setdefault(rid, []).append({"id": cid, "name": cname})
+    return out
 
 
 async def list_relations(session: AsyncSession, ctx: AuthContext, asset_id: str) -> list[dict[str, Any]]:
@@ -74,11 +102,12 @@ async def list_relations(session: AsyncSession, ctx: AuthContext, asset_id: str)
         if scope is not None:
             stmt = stmt.where(scope)
         others = {a.id: a for a in (await session.scalars(stmt)).all()}
+    reported = await reporters(session, [r.id for r in rels])
     out = []
     for r in rels:
         other = others.get(r.to_id if r.from_id == asset_id else r.from_id)
         if other is not None:
-            out.append(relation_view(reg, r, asset_id, other))
+            out.append(relation_view(reg, r, asset_id, other, reported.get(r.id)))
     return out
 
 
@@ -109,7 +138,13 @@ async def _check_cardinality(session: AsyncSession, rt: RelationTypeInfo, from_i
 
 
 async def create_relation(
-    session: AsyncSession, ctx: AuthContext, asset_id: str, data: Mapping[str, Any]
+    session: AsyncSession,
+    ctx: AuthContext,
+    asset_id: str,
+    data: Mapping[str, Any],
+    *,
+    origin: str | None = None,
+    context: dict[str, Any] | None = None,
 ) -> tuple[Relation, Asset]:
     """Create a relation from (``direction=out``) or to (``in``) ``asset_id``. Returns (relation, other)."""
     reg = await get_registry(session)
@@ -177,6 +212,7 @@ async def create_relation(
         valid_to=valid_to,
         created_at=utcnow(),
         created_by=ctx.principal_id,
+        origin=origin,
     )
     session.add(rel)
     await session.flush()
@@ -189,6 +225,7 @@ async def create_relation(
         action="created",
         diff=relation_event_diff(rel),
         reason=data.get("reason"),
+        context=context,
     )
     events.stage(
         session,
@@ -202,7 +239,12 @@ async def create_relation(
 
 
 async def delete_relation(
-    session: AsyncSession, ctx: AuthContext, relation_id: str, *, reason: str | None
+    session: AsyncSession,
+    ctx: AuthContext,
+    relation_id: str,
+    *,
+    reason: str | None,
+    context: dict[str, Any] | None = None,
 ) -> None:
     reg = await get_registry(session)
     rel = await session.get(Relation, relation_id)
@@ -228,6 +270,7 @@ async def delete_relation(
         action="deleted",
         diff=diff,
         reason=reason,
+        context=context,
     )
     events.stage(
         session,
@@ -459,6 +502,7 @@ async def asset_history(
                 else ev.diff or {},
                 "reason": ev.reason,
                 "at": ev.at,
+                "context": ev.context,
             }
         )
     return HistoryPage(items=items, next_cursor=next_cursor, total=total)

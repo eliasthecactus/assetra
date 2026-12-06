@@ -11,19 +11,34 @@ import logging
 from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar
 
 from fastapi import APIRouter
 from packaging.version import InvalidVersion, Version
+from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from assetra import __version__ as core_version
 from assetra.core.events import Handler
+from assetra.core.jobs.spec import (
+    Backoff,
+    Dedupe,
+    DurableHandler,
+    JobFn,
+    JobRunInfo,
+    JobSpec,
+    SubscriberSpec,
+    full_id,
+)
 from assetra.core.models import ModuleState
+
+if TYPE_CHECKING:
+    from assetra.core.connectors.sdk import ConnectorKind
 
 log = logging.getLogger(__name__)
 
+CORE_MODULE = "core"
 ENTRY_POINT_GROUP = "assetra.modules"
 
 # Validator: (session, asset, type_lineage) -> list of {"field": str|None, "message": str}
@@ -42,6 +57,9 @@ class Registry:
     subscriptions: list[tuple[str, Handler]] = field(default_factory=list)
     validators: list[tuple[str, Validator]] = field(default_factory=list)  # (type key or "*", fn)
     ui_manifest: dict[str, Any] = field(default_factory=dict)
+    jobs: list[JobSpec] = field(default_factory=list)
+    durable_subscribers: list[SubscriberSpec] = field(default_factory=list)
+    connector_kinds: list[type[ConnectorKind]] = field(default_factory=list)
 
     def asset_types(self, pattern: str) -> None:
         self.asset_type_files.extend(sorted(self.base_path.glob(pattern)))
@@ -58,8 +76,76 @@ class Registry:
     def migrations(self, rel_dir: str) -> None:
         self.migrations_dir = self.base_path / rel_dir
 
-    def subscribe(self, pattern: str, handler: Handler) -> None:
-        self.subscriptions.append((pattern, handler))
+    def subscribe(
+        self,
+        pattern: str,
+        handler: Handler | DurableHandler,
+        *,
+        durable: bool = False,
+        id: str | None = None,
+        max_attempts: int = 10,
+        timeout: float = 60,
+    ) -> None:
+        """``durable=False``: in-process after the commit (1.1 behaviour, may be lost on a crash).
+        ``durable=True``: delivered from the outbox at least once with retries; needs an ``id``."""
+        if not durable:
+            self.subscriptions.append((pattern, handler))
+            return
+        if id is None:
+            raise ValueError(f"durable subscriber of module {self.module_id} needs an id")
+        self.durable_subscribers.append(
+            SubscriberSpec(
+                id=full_id(self.module_id, id, "subscriber"),
+                module_id=self.module_id,
+                pattern=pattern,
+                handler=handler,
+                max_attempts=max(1, max_attempts),
+                timeout=timeout,
+            )
+        )
+
+    def job(
+        self,
+        id: str,
+        *,
+        fn: JobFn,
+        cron: str | None = None,
+        timezone: str | None = None,
+        description: str = "",
+        timeout: float = 300,
+        max_attempts: int = 3,
+        backoff: Backoff | None = None,
+        payload: type[BaseModel] | None = None,
+        manual: bool = True,
+        dedupe: Dedupe = "job",
+        on_abandon: Callable[[JobRunInfo], Awaitable[None]] | None = None,
+    ) -> None:
+        """Register a job ``<module id>.<id>``; ``cron`` is its default schedule (None = on demand only)."""
+        if cron is not None:
+            from assetra.core.jobs.cron import validate
+
+            cron = validate(cron)
+        self.jobs.append(
+            JobSpec(
+                id=full_id(self.module_id, id, "job"),
+                module_id=self.module_id,
+                fn=fn,
+                cron=cron,
+                timezone=timezone,
+                description=description,
+                timeout=timeout,
+                max_attempts=max(1, max_attempts),
+                backoff=backoff or Backoff(),
+                payload=payload,
+                manual=manual,
+                dedupe=dedupe,
+                on_abandon=on_abandon,
+            )
+        )
+
+    def connector(self, kind: type[ConnectorKind]) -> None:
+        """Contribute a connector kind (instances are configured by administrators)."""
+        self.connector_kinds.append(kind)
 
     def validator(self, type_key: str, fn: Validator) -> None:
         self.validators.append((type_key, fn))
@@ -132,6 +218,37 @@ class ModuleManager:
             self.modules[mod.id] = LoadedModule(mod, reg)
         self.enabled: set[str] = set()
         self._check_core_requirements()
+        self.core = Registry(module_id=CORE_MODULE, base_path=Path(__file__).parent)
+        from assetra.core.jobs.core_jobs import register_core_jobs
+
+        register_core_jobs(self.core)
+        self.jobs: dict[str, JobSpec] = {}
+        self.subscribers: dict[str, SubscriberSpec] = {}
+        self.kinds: dict[str, tuple[str, type[ConnectorKind]]] = {}
+        for reg in (self.core, *(lm.registry for lm in self.modules.values())):
+            self._collect(reg)
+
+    def _collect(self, reg: Registry) -> None:
+        for job in reg.jobs:
+            if job.id in self.jobs:
+                raise RuntimeError(f"duplicate job id {job.id}")
+            self.jobs[job.id] = job
+        for sub in reg.durable_subscribers:
+            if sub.id in self.subscribers:
+                raise RuntimeError(f"duplicate durable subscriber id {sub.id}")
+            self.subscribers[sub.id] = sub
+        for kind in reg.connector_kinds:
+            key = getattr(kind, "key", None)
+            if not isinstance(key, str) or not key:
+                raise RuntimeError(f"connector kind {kind.__name__} of module {reg.module_id} has no key")
+            if key in self.kinds:
+                owner = self.kinds[key][0]
+                raise RuntimeError(f"duplicate connector kind {key!r} ({owner}, {reg.module_id})")
+            self.kinds[key] = (reg.module_id, kind)
+
+    def owner_enabled(self, module_id: str) -> bool:
+        """The core is always enabled; modules per their flag."""
+        return module_id == CORE_MODULE or module_id in self.enabled
 
     @classmethod
     def discover(cls) -> ModuleManager:

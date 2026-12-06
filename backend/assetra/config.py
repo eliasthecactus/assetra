@@ -47,6 +47,50 @@ class Settings(BaseSettings):
     # Configuration as code: optional assetra.yaml applied at every start (see assetra.config_as_code).
     config_file: Path | None = Field(None, alias="ASSETRA_CONFIG_FILE")
     config_strict: bool = Field(True, alias="ASSETRA_CONFIG_STRICT")
+    # Job runner and outbox (since 1.2, see ADR 0007).
+    jobs_enabled: bool = Field(True, alias="ASSETRA_JOBS_ENABLED")
+    jobs_concurrency: int = Field(2, ge=1, le=64, alias="ASSETRA_JOBS_CONCURRENCY")
+    jobs_poll_seconds: float = Field(5.0, gt=0, le=300, alias="ASSETRA_JOBS_POLL_SECONDS")
+    jobs_lease_seconds: int = Field(60, ge=10, le=3600, alias="ASSETRA_JOBS_LEASE_SECONDS")
+    jobs_shutdown_grace_seconds: float = Field(
+        20.0, ge=0, le=600, alias="ASSETRA_JOBS_SHUTDOWN_GRACE_SECONDS"
+    )
+    jobs_retention_days: int = Field(30, ge=1, alias="ASSETRA_JOBS_RETENTION_DAYS")
+    events_retention_days: int = Field(7, ge=1, alias="ASSETRA_EVENTS_RETENTION_DAYS")
+    connector_run_retention_days: int = Field(90, ge=1, alias="ASSETRA_CONNECTOR_RUN_RETENTION_DAYS")
+    timezone: str = Field("UTC", alias="ASSETRA_TIMEZONE")
+    outbound_deny_cidrs: Annotated[list[str], NoDecode] = Field(
+        default_factory=list, alias="ASSETRA_OUTBOUND_DENY_CIDRS"
+    )
+    worker_id: str | None = Field(None, alias="ASSETRA_WORKER_ID")
+
+    @field_validator("timezone")
+    @classmethod
+    def _check_timezone(cls, v: str) -> str:
+        from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+        try:
+            ZoneInfo(v)
+        except (ZoneInfoNotFoundError, ValueError):
+            raise ValueError(f"unknown time zone {v!r}") from None
+        return v
+
+    @field_validator("outbound_deny_cidrs", mode="before")
+    @classmethod
+    def _split_cidrs(cls, v: object) -> object:
+        if isinstance(v, str):
+            v = [p.strip() for p in v.split(",") if p.strip()]
+        if isinstance(v, list):
+            import ipaddress
+
+            for item in v:
+                ipaddress.ip_network(str(item), strict=False)
+        return v
+
+    @field_validator("worker_id", mode="before")
+    @classmethod
+    def _empty_worker(cls, v: object) -> object:
+        return None if isinstance(v, str) and not v.strip() else v
 
     @field_validator("config_file", mode="before")
     @classmethod

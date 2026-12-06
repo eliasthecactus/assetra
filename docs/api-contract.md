@@ -25,6 +25,13 @@ here first.
   Problem `type` slugs: `validation-failed` (422), `not-found` (404), `conflict` (409), `precondition-required` (428),
   `unauthorized` (401), `forbidden` (403, extra `missing: string[]`), `reauth-required` (403), `gone` (410),
   `rate-limited` (429 + `Retry-After`), `payload-too-large` (413).
+  Since 1.2, 409 problems that a client handles differently carry an extension member `code` (the `type` stays
+  `conflict`): `version_conflict` (stale `If-Match` on assets, types, relation types and connectors; also extra
+  `current_version`), `kind_unavailable` (connector kind of a disabled or uninstalled module: PATCH of `config`,
+  `secrets` or `match_rules`, run, test, kind test, proposal accept), `run_active` (a run of the connector or job is
+  queued or running; extra `run_id`), `connector_disabled` (manual run of a disabled instance), `partial_unsupported`,
+  `test_unsupported`. Other 409s have no `code` (uniqueness conflicts are recognisable by `errors[]`); clients treat
+  an unknown or missing `code` as a generic conflict.
 - **Optimistic locking**: single-asset and type responses carry `ETag: "<version>"`. `PATCH` requires
   `If-Match: "<version>"` (quotes optional) → 428 if missing, 409 if stale.
 - **Pagination**: list endpoints take `limit` (default 50, max 500) and `cursor` (opaque) and return
@@ -33,12 +40,14 @@ here first.
 - **Idempotency**: POST endpoints accept `Idempotency-Key`; a replay with the same key and body returns the stored
   response, a different body with the same key → 409. Exceptions: endpoints whose response carries a secret that must
   not be stored (`/tokens`, service-account tokens, `reset-mfa`, setup) and action endpoints (login, logout, reauth,
-  module enable/disable, auth source test).
+  module enable/disable, auth source test; since 1.2: connector test, run and cancel, proposal accept and reject,
+  job trigger, retry and cancel, delivery retry, asset locks).
 - **Rate limits**: per token / per session / per IP for login; 429 with `Retry-After`. All `/api` requests: 600/min per
   bearer token or session and 1'200/min per client IP. Login: lockout with exponential backoff per account and per IP.
 - **Body size**: 10 MiB per request (`/import`: `ASSETRA_MAX_IMPORT_BYTES` + 1 MiB) → 413 `payload-too-large`.
 - **Sensitive actions** (role assignment changes, creating, changing or deleting roles, user flags, creating service
-  accounts and service tokens, auth source changes, local-login policy, purge, MFA reset) need a re-authentication
+  accounts and service tokens, auth source changes, local-login policy, purge, MFA reset; since 1.2: creating and
+  deleting connector instances and changing their `config`, `secrets` or `match_rules`) need a re-authentication
   within the last 10 minutes, otherwise 403 `reauth-required` (extra `auth_source` and `reauth_url`; API tokens can
   never re-authenticate, `reauth_url` is `null` for them). Local users: `POST /auth/reauth`.
   OIDC users: navigate to `/api/v1/auth/oidc/{source}/login?reauth=1&next=<current path>`. The identity provider
@@ -61,10 +70,20 @@ type Asset = {
   criticality: 'low'|'medium'|'high'|'very_high'|null;
   attributes: Record<string, unknown>;      // confidential fields without permission: key present, value null
   redacted_fields: string[];                // ...and listed here
-  sources: Record<string, {source: string; observed_at: string; locked: boolean}>; // per attribute + core field
+  sources: Record<string, FieldProvenance>; // per attribute + core field (see "Asset provenance")
+  stale: boolean;                           // since 1.2: linked to connectors and no connector reports it any more
   tags: TagRef[];
   created_at: string; updated_at: string; created_by: string|null; updated_by: string|null;
   version: number; deleted_at: string|null;
+};
+type FieldProvenance = {
+  source: string;                           // ui, api, import, cli, config, connector:<instance id>
+  observed_at: string;                      // last time this source wrote the value
+  locked: boolean;                          // connectors never write a locked field
+  // since 1.2 (always present, null when not applicable):
+  connector: {id: string; name: string; kind: string}|null;  // resolved when source = connector:<id> and it exists
+  run_id: string|null;                      // connector run that wrote the value
+  locked_by: PrincipalRef|null; locked_at: string|null; lock_reason: string|null;
 };
 type AssetCreate = {
   type_key: string; name: string; status?: string; owner_id?: string|null; org_unit_id?: string|null;
@@ -89,6 +108,9 @@ type FieldDef = {
   ai_excluded?: boolean; source_of_truth?: string|null; notify_before_days?: number;
   group?: string;                           // form section
 };
+// source_of_truth (since 1.2, checked on type writes, 422 `fields.<name>.source_of_truth` otherwise):
+//   null (default) | 'manual' | 'kind:<connector kind>' | 'connector:<connector instance id>'
+// Semantics: see "Connectors" → "Merge rules".
 // JSON value per type: string-like types → string; int → integer; decimal → number; bool; date "YYYY-MM-DD";
 // datetime ISO; multi_enum → string[]; money → {amount: number, currency: string /* ISO 4217 */};
 // asset_ref → asset id; principal_ref → principal id; secret_ref → vault path string (never a secret).
@@ -118,11 +140,20 @@ type RelationView = {
   id: string; type_key: string; label: string;  // name when direction=out, inverse_name when in
   direction: 'out'|'in'; other: {id: string; name: string; type_key: string; status: string};
   attributes: Record<string, unknown>; valid_from: string|null; valid_to: string|null; created_at: string;
+  origin: 'manual'|'connector';             // since 1.2: connector = created by a connector (may be removed by it)
+  reported_by: {id: string; name: string}[]; // since 1.2: connector instances currently reporting this relation
 };
 type ChangeEvent = {
   id: number; entity_type: string; entity_id: string|null; asset_id: string|null;
   actor_id: string|null; actor_name: string; source: string; action: string; severity: 'info'|'high';
   diff: Record<string, {old: unknown; new: unknown}> | Record<string, unknown>; reason: string|null; at: string;
+  context: ChangeContext|null;              // since 1.2; null for events without context and all older events
+};
+type ChangeContext = {                      // all keys optional
+  connector_id?: string; connector_name?: string; connector_kind?: string;
+  run_id?: string;                          // connector run
+  proposal_id?: string;                     // accepted review queue proposal
+  job_run_id?: string;                      // job that made the change
 };
 type ModuleInfo = {
   id: string; name: string; version: string; description: string; depends_on: string[];
@@ -157,8 +188,15 @@ term     := field ":" value                 # equality; type:x includes subtypes
           | "has:" field | "missing:" field # field set / empty
           | value                           # free text, like q=
 field    := type|status|name|owner|org_unit|location|criticality|tag|created_at|updated_at|attr.<name>
+          | stale|connector                 # since 1.2
 value    := bare word | "double quoted" ; owner: me | email | id ; org_unit: name or id
 ```
+
+Since 1.2: `stale:true` matches assets that have at least one connector link and whose links are all stale (the
+`Asset.stale` flag); `stale:false` matches every other asset, including assets without links. `connector:<id>`
+matches assets linked to that connector instance (any link state). Both support `:` and `=`/`!=` only (other
+operators → 422), and `has:`/`missing:` do not apply to them (422). An attribute named `stale` or `connector` stays
+reachable as `attr.stale` / `attr.connector`.
 Example: `type:laptop AND attr.encryption != "BitLocker" AND org_unit:Finance`. Errors → 422 with `detail` naming
 the position.
 
@@ -200,6 +238,7 @@ admin endpoints below.
 | GET | `/meta/modules` | `{items: ModuleInfo[]}` (any authenticated user) |
 | GET | `/meta/permissions` | `{items: {key, description, module}[]}` |
 | GET | `/meta/version` (public) | `{version}` |
+| GET | `/meta/cron?expr=&timezone=UTC&count=5` | since 1.2, any authenticated user: `{valid: boolean, error: string|null, next: string[]}` (next `count` run times as UTC timestamps; `count` 1..20, default 5, outside → 422 `validation-failed`; `expr` uses the cron syntax of "Jobs and events"); used by every schedule editor |
 
 ### Personal API tokens (`tokens:manage`)
 | Method | Path | Body | Response |
@@ -214,7 +253,7 @@ a subset of the owner's permissions; effective rights = scopes ∩ owner's curre
 ### Assets (`assets:read` unless noted; rows are filtered by role scopes)
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/assets` | `type, status, owner (me|id), org_unit, location, tag, criticality, q, filter, attr.<f>=v, include_deleted, sort (name, -name, updated_at, -updated_at, created_at, -created_at, type_key, status, criticality), fields, limit, cursor` → `Page<Asset>` |
+| GET | `/assets` | `type, status, owner (me|id), org_unit, location, tag, criticality, stale (true|false, since 1.2), connector (instance id, since 1.2), q, filter, attr.<f>=v, include_deleted, sort (name, -name, updated_at, -updated_at, created_at, -created_at, type_key, status, criticality), fields, limit, cursor` → `Page<Asset>` |
 | POST | `/assets` | `assets:write`, `AssetCreate` → 201 `Asset`, `ETag`, `Location` |
 | GET | `/assets/{id}` | `Asset`, `ETag`; deleted assets readable (`deleted_at` set) |
 | PATCH | `/assets/{id}` | `assets:write`, `If-Match`, `AssetPatch` → `Asset` |
@@ -226,6 +265,8 @@ a subset of the owner's permissions; effective rights = scopes ∩ owner's curre
 | GET | `/assets/{id}/impact?depth=1..6` (default 3) | `{nodes: {id, name, type_key, status, criticality, side: 'root'|'dependency'|'dependent', depth}[], edges: {id, type_key, from_id, to_id, label}[]}` |
 | GET | `/assets/{id}/history` | `history:read` (all) or `history.own:read` (own events only) → `Page<ChangeEvent>`, newest first; includes relation events of the asset |
 | POST | `/assets:bulk` | `assets:bulk`, `{operations: ({op:'create', data: AssetCreate} | {op:'update', id, version, data: AssetPatch} | {op:'delete', id})[] (≤1000), reason?}` → `{results: {index, op, id, version}[]}`; all-or-nothing, failures → 422 with `errors[].index` |
+| GET | `/assets/{id}/sources` | since 1.2: `AssetSources` (connector links, field provenance, stale state); see "Asset provenance, locks and staleness" |
+| POST | `/assets/{id}/locks` | since 1.2: `assets:write`, `LockChange` → `Asset`; see "Asset provenance, locks and staleness" |
 
 Asset write rules:
 - Validation errors name the request path of the field: `name`, `status`, `owner_id`, `tags`, `attributes.<field>`.
@@ -243,6 +284,57 @@ Asset write rules:
   `attributes.<field>`. Relation events carry `{type_key, from_id, to_id, attributes, valid_from, valid_to}`.
 - Relation cardinality: `one_to_many` = a target has at most one source of that type, `many_to_one` = a source
   has at most one target, `one_to_one` both; violations and duplicates → 409.
+- Since 1.2, `DELETE /relations/{id}` also deletes relations with `origin: 'connector'`; a connector that still
+  reports the relation creates it again on its next run (the UI warns before deleting).
+
+### Asset provenance, locks and staleness (since 1.2)
+
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET | `/assets/{id}/sources` | `assets:read` (asset visible) | `AssetSources`; deleted assets readable |
+| POST | `/assets/{id}/locks` | `assets:write` within scope (state before the change) | `LockChange` → `Asset`; no `If-Match`, the asset `version` does not change |
+
+```ts
+type AssetSources = {
+  stale: boolean;                           // same as Asset.stale
+  links: AssetConnectorLink[];              // ordered by connector name, then type, then external id
+  fields: Record<string, FieldProvenance>;  // same as Asset.sources
+};
+type AssetConnectorLink = {
+  connector: {id: string; name: string; kind: string; enabled: boolean; kind_available: boolean};
+  type_key: string;
+  external_id: string;                      // id of the object in the source (e.g. a SHA-256 fingerprint)
+  first_seen_at: string; last_seen_at: string; last_seen_run_id: string|null;
+  missed_runs: number;                      // consecutive complete runs without this object
+  stale: boolean; stale_since: string|null;
+  scope_keys: string[];                     // source partitions that reported it last (e.g. "endpoint:web1:443")
+  context: Record<string, unknown>;         // connector-specific details, rendered as key/value pairs
+  supports_refresh: boolean;                // kind supports partial runs: POST /connectors/{id}/run with scope
+};
+type LockChange = {
+  lock?: string[];                          // field keys as in Asset.sources: name, status, owner_id, org_unit_id,
+  unlock?: string[];                        // location_id, criticality, or an attribute name of the type
+  reason?: string|null;                     // ≤ 4000 chars, stored as lock_reason and history reason
+};
+```
+
+- Locks protect a field against **connectors** only; people and API clients can still edit a locked field (the lock
+  stays). A field without value can be locked (connectors then never fill it).
+- Validation: at least one of `lock`/`unlock` non-empty, no key in both, every key a lockable key of the asset's
+  type (`tags` is not lockable) → 422 with `errors[].field = 'lock'` / `'unlock'`. Locking an already locked field
+  or unlocking an unlocked one is a no-op; a request that changes nothing writes no history.
+- Deleted assets → 409 (restore first). Locking a confidential field needs no confidential read permission (the
+  value is neither read nor written).
+- History: `entity_type: 'asset'`, actions `fields_locked` / `fields_unlocked` (one event per action in a request),
+  diff `{fields: string[]}`, `reason`. Domain event `asset.locks_changed` `{asset_id, type_key, locked: string[],
+  unlocked: string[]}`.
+- `Asset.stale` is computed for every asset in responses (one grouped query per page); it is not part of sparse
+  `fields` handling (always present, also when `fields=` does not list it).
+- `Asset` has no `stale_since`: the time is per link, `AssetConnectorLink.stale_since` in `/assets/{id}/sources`
+  (an asset is stale since the latest `stale_since` of its links, because it becomes stale when its last fresh link
+  goes stale).
+- Locks are stored per field in the provenance table: locking a field that no connector has written yet creates a
+  lock-only entry (`FieldProvenance.source` is then the locking person's source until a value is written).
 
 ### Types (`types:read`; writes `types:write`)
 | Method | Path | Notes |
@@ -304,7 +396,7 @@ Limit `ASSETRA_MAX_IMPORT_BYTES` (413).
 | Method | Path | Permission | Notes |
 |---|---|---|---|
 | GET / PATCH | `/admin/settings` | `admin.auth:manage` | `{base_url, local_login: 'all'|'break_glass_only', session_idle_minutes, session_absolute_hours}`; changing `local_login` needs reauth; `break_glass_only` → 409 unless an active local break-glass account exists |
-| GET | `/admin/config-status` | any of `admin.auth:manage`, `admin.roles:manage`, `admin.modules:manage`, `admin.users:manage` | `ConfigStatus` (configuration as code, see below); 403 `forbidden` with `missing` = those four for everyone else |
+| GET | `/admin/config-status` | any of `admin.auth:manage`, `admin.roles:manage`, `admin.modules:manage`, `admin.users:manage`, `connectors:manage` (since 1.2) | `ConfigStatus` (configuration as code, see below); 403 `forbidden` with `missing` = those five for everyone else |
 | GET / POST | `/admin/auth-sources` | `admin.auth:manage` | `{items: AuthSourceAdmin[]}` / create (reauth) → 201 `AuthSourceAdmin` |
 | GET / PATCH / DELETE | `/admin/auth-sources/{id}` | `admin.auth:manage` | reauth for PATCH/DELETE |
 | POST | `/admin/auth-sources/{id}/test` | `admin.auth:manage` | fetches OIDC discovery and JWKS → `{ok, issuer?, error?}`; link-local, metadata, multicast and reserved addresses are refused (SSRF). All outbound OIDC connections (discovery, JWKS, token, userinfo) resolve the host once and connect only to the checked addresses (no DNS rebinding between check and connect); TLS SNI, certificate validation and `Host` still use the hostname |
@@ -322,7 +414,7 @@ Limit `ASSETRA_MAX_IMPORT_BYTES` (413).
 | POST | `/admin/modules/{id}/enable` / `/disable` | `admin.modules:manage` | runs migrations + type sync → `ModuleInfo & {dependants, missing}`; 409 with `missing`/`dependants` |
 | GET | `/admin/audit?entity_type=&action=&actor_id=&asset_id=&severity=&from=&to=` | `audit:read` | `Page<ChangeEvent>` newest first; `from`/`to` ISO 8601 with offset |
 | GET | `/admin/audit/verify` | `audit:export` | `AuditVerify` (see below) |
-| GET | `/admin/audit/export?format=json|csv&from=&to=` | `audit:export` | file download, oldest first (JSON array, or CSV `id,at,entity_type,entity_id,asset_id,actor_id,actor_name,source,action,severity,reason,diff,token_id,prev_hash,hash` with formula cells escaped); the export itself is logged |
+| GET | `/admin/audit/export?format=json|csv&from=&to=` | `audit:export` | file download, oldest first (JSON array, or CSV `id,at,entity_type,entity_id,asset_id,actor_id,actor_name,source,action,severity,reason,diff,token_id,prev_hash,hash,context` with formula cells escaped; `context` since 1.2); the export itself is logged |
 
 Audit log redaction: callers without `assets.confidential:read` for an asset see its confidential attribute
 values as `{old: null, new: null, redacted: true}` in `GET /admin/audit` and in the export (JSON and CSV), exactly
@@ -347,8 +439,10 @@ stored before 1.1 with a domain keep working and can still be patched otherwise.
 Nobody can hand out rights they do not hold: creating or widening a role, assigning a role, mapping an IdP group to a
 role and creating service tokens need every granted permission in the caller's own grants (403 `forbidden` with
 `missing`). History entity types: `setting`, `auth_source`, `role`, `role_assignment`, `principal`, `module`, `audit`,
-`auth` (logins, logouts, token events); sensitive ones carry `severity: 'high'`. Changes made by `assetra.yaml` use the
-same entity types with `actor_name: 'assetra.yaml'`.
+`auth` (logins, logouts, token events); since 1.2 also `connector`, `connector_run`, `connector_link`,
+`connector_proposal`, `job_schedule`, `job_run`, `event_delivery` (see "History and audit events (1.2)"); sensitive
+ones carry `severity: 'high'`. Changes made by `assetra.yaml` use the same entity types with
+`actor_name: 'assetra.yaml'`.
 
 #### Configuration as code (`assetra.yaml`)
 
@@ -368,7 +462,50 @@ tags: [{name, colour?, scope?}]    # POST/PATCH /tags body
 roles: [{key, name, description?, permissions?}]  # POST/PATCH /admin/roles body; built-in roles are rejected
 auth_sources: [...]                # POST/PATCH /admin/auth-sources body incl. id and client_secret;
                                    # role_mapping[].scope.org_units: org unit paths (or ids)
+connectors: [...]                  # since 1.2: POST/PATCH /connectors body incl. id, kind and secrets
 ```
+
+Since 1.2, the `connectors` section declares connector instances:
+
+```yaml
+connectors:
+  - id: tls-internal               # required; slug ^[a-z][a-z0-9_-]{1,62}$, upsert key
+    kind: tls                      # required on create; cannot change for an existing instance
+    name: Internal TLS endpoints   # required on create
+    description: Certificates of internal web servers
+    enabled: true
+    mode: apply                    # apply | propose
+    schedule: "0 */6 * * *"        # cron (5 fields or @daily ...); null = manual runs only
+    timezone: Europe/Zurich
+    stale_after_runs: 3            # null = never stale
+    stale_guard_percent: 50        # null = no guard
+    timeout_seconds: 3600
+    match_rules:                   # optional; per type key, ordered field sets; omit for the kind's defaults
+      tls_certificate: [[fingerprint_sha256], [certificate_serial, issuer]]
+    config:                        # validated against the kind's config_schema
+      endpoints:
+        - {host: intranet.example.internal, port: 443}
+        - {host: 10.20.0.15, port: 8443, sni: api.example.internal}
+  - id: dns-public
+    kind: dns
+    name: Public domains
+    config: {include_domain_assets: true, record_types: [A, AAAA, MX]}
+    secrets: {}                    # per secrets_schema; values usually "${ENV}" or "${file:/run/secrets/x}"
+```
+
+- Validation: `kind` must be a kind of an installed module that is enabled after the `modules` section is applied;
+  `config` and `secrets` are validated against the kind's schemas with the same code as the API (errors name the
+  YAML path, e.g. `connectors[0].config.endpoints[1].port`, never values). Interpolated values are strings; integer,
+  number and boolean schema properties accept their string forms (`"443"`, `"true"`).
+- Upsert by `id`: missing instances are created, listed fields of existing ones are patched, unlisted instances and
+  fields stay unchanged, nothing is deleted. Secrets: a listed secret replaces the stored one only if it differs
+  (compared after decryption); `null` clears it; an unlisted secret stays. Reauth does not apply (system actor).
+- Order: `connectors` is applied last (after `auth_sources`), so types and modules declared in the same file are
+  available. Changes are audited with entity type `connector` like API changes; applying the same file again writes
+  nothing.
+- `assetra config export` writes every instance with its config and secret placeholders
+  `${CONNECTOR_<ID>_<SECRET>}` (id and secret name upper-cased, `-` replaced by `_`).
+- `ConfigStatus.managed.connectors` lists the declared instance ids.
 
 - Unknown keys are errors everywhere; error messages name the YAML path (`auth_sources[0].issuer`) and never values.
 - Interpolation of string values after parsing: `${NAME}` = environment variable, `${file:/path}` = file content
@@ -378,7 +515,7 @@ auth_sources: [...]                # POST/PATCH /admin/auth-sources body incl. i
   org units: path, case-insensitive). Missing objects are created (the API's create payload and its required fields
   apply), existing ones get the listed fields (PATCH semantics), unlisted fields and objects stay unchanged; nothing
   is deleted. The parent of an existing type cannot change. Order: settings, modules, types, relation types, org
-  units, tags, roles, auth sources.
+  units, tags, roles, auth sources, connectors (since 1.2).
 - The same validation and service code as the API (permission catalog of the enabled modules, type designer rules,
   Entra issuer rule, role mapping references); reauth and the "cannot grant what you do not hold" check do not
   apply (system actor). `client_secret` is stored encrypted like through the API; an unchanged secret is not
@@ -409,9 +546,546 @@ type ConfigStatus = {
     tags: string[];              // tag names (match case-insensitively)
     types: string[];             // type keys (exact), incl. module types the file adds custom_fields to
     relation_types: string[];    // relation type keys (exact)
+    connectors: string[];        // since 1.2: connector instance ids (exact)
   };
 };
 ```
+
+### Connectors (since 1.2)
+
+Connector **kinds** come from modules (`conn_tls` → `tls`, `conn_dns` → `dns`); connector **instances** are
+configured here. A run reconciles the source with the inventory; see "Merge rules" below and ADR 0008.
+
+New core permissions (also in `/meta/permissions`):
+
+| Permission | Grants |
+| --- | --- |
+| `connectors:read` | Read connector kinds, instances, runs, run items and logs, links and proposals |
+| `connectors:manage` | Create, change, test and delete connector instances |
+| `connectors:run` | Start, dry-run and cancel connector runs |
+| `connectors:review` | Accept or reject proposals in the review queue (accepting also needs `assets:write`) |
+| `admin.jobs:read` | Read job definitions, schedules, runs, runners and event deliveries |
+| `admin.jobs:manage` | Trigger, retry and cancel jobs, change schedules, retry event deliveries |
+
+Built-in roles gain: `asset_manager` → `connectors:read`, `connectors:run`, `connectors:review`;
+`security_officer` and `ciso` → `connectors:read`; `auditor` → `connectors:read`, `admin.jobs:read`;
+`administrator` has `*`. `connectors:manage` and `admin.jobs:manage` come only from `administrator` or custom roles.
+
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET | `/connector-kinds?include_unavailable=false` | `connectors:read` | `{items: ConnectorKind[]}` ordered by name; unavailable = module disabled |
+| GET | `/connector-kinds/{kind}` | `connectors:read` | `ConnectorKind` (also when unavailable) |
+| POST | `/connector-kinds/{kind}/test` | `connectors:manage` | `{config, secrets?}` (unsaved values of the create form) → `TestResult`; 409 kind unavailable |
+| GET | `/connectors?kind=&enabled=` | `connectors:read` | `{items: ConnectorInstance[]}` ordered by name (instances are few: no paging) |
+| POST | `/connectors` | `connectors:manage`, reauth | `ConnectorCreate` → 201 `ConnectorInstance`, `ETag`, `Location` |
+| GET | `/connectors/{id}` | `connectors:read` | `ConnectorInstance`, `ETag` |
+| PATCH | `/connectors/{id}` | `connectors:manage`, `If-Match`; reauth if the body contains `config`, `secrets` or `match_rules` | `ConnectorPatch` → `ConnectorInstance` |
+| DELETE | `/connectors/{id}` | `connectors:manage`, reauth | 204; 409 while a run is queued or running |
+| POST | `/connectors/{id}/test` | `connectors:manage` | `{config?, secrets?}` (unsaved edits, merged over the stored values) → `TestResult` |
+| POST | `/connectors/{id}/run` | `connectors:run` | `RunRequest` → 202 `ConnectorRun` (`queued`) |
+| GET | `/connectors/{id}/runs?status=&dry_run=&limit=&cursor=` | `connectors:read` | `Page<ConnectorRun>`, newest first |
+| GET | `/connectors/{id}/links?type=&stale=&q=&limit=&cursor=` | `connectors:read` | `Page<ConnectorLink>` ordered by type, then external id; `q` = substring of external id or asset name |
+| GET | `/connector-runs/{run_id}` | `connectors:read` | `ConnectorRun` |
+| GET | `/connector-runs/{run_id}/items?action=&type=&limit=&cursor=` | `connectors:read` | `Page<RunItem>` in `seq` order; `action` comma separated |
+| GET | `/connector-runs/{run_id}/log?level=&limit=&cursor=` | `connectors:read` | `Page<RunLogLine>` in `seq` order; `level` = minimum level in the order `debug` < `info` < `warning` < `error` (default `info`; `level=warning` returns warnings and errors) |
+| POST | `/connector-runs/{run_id}/cancel` | `connectors:run` | 202 `ConnectorRun`; queued → `cancelled`, running → cancel requested (the run ends as `cancelled` within seconds); finished → 409 |
+
+```ts
+type ConnectorKind = {
+  key: string;                              // built in since 1.2: 'tls' (module 'conn_tls'), 'dns' (module 'conn_dns')
+  name: string; description: string;
+  module: string;                           // id of the module that contributes the kind ('core' for core kinds)
+  version: string;
+  available: boolean;                       // owning module enabled
+  config_schema: SchemaNode;                // root: type 'object' (see "Connector schema format")
+  secrets_schema: SchemaNode|null;          // root: type 'object'; every property a write-only string
+  targets: ConnectorTarget[];
+  default_schedule: string|null;            // cron
+  default_timeout_seconds: number;
+  supports_test: boolean;
+  supports_partial: boolean;                // runs limited to some assets (RunRequest.scope)
+  outbound_summary: string;                 // e.g. "TLS connections to the configured endpoints"
+};
+type ConnectorTarget = {
+  type_key: string; type_name: string;
+  fields: string[];                         // writable keys: core field keys (name, status, ...) and attribute names
+  create_only: string[];                    // written only when the connector creates the asset
+  match_rules: string[][];                  // default ordered match rules (the external id link is always first)
+  relations: string[];                      // relation type keys the kind may create
+};
+type ConnectorInstance = {
+  id: string;                               // slug, immutable
+  kind: string; kind_name: string; kind_available: boolean; module: string;
+  name: string; description: string; enabled: boolean;
+  mode: 'apply'|'propose';
+  schedule: string|null;                    // null = manual runs only
+  timezone: string;                         // IANA name of the schedule's time zone
+  next_run_at: string|null;                 // null when no schedule, disabled or kind unavailable
+  stale_after_runs: number|null;            // null = objects never become stale, relations are never removed
+  stale_guard_percent: number|null;         // null = no guard
+  timeout_seconds: number;
+  match_rules: Record<string, string[][]>|null;     // per target type override; null = kind defaults
+  effective_match_rules: Record<string, string[][]>;
+  config: Record<string, unknown>;          // never contains secrets
+  secrets_set: string[];                    // names of secrets that have a stored value
+  outbound: {
+    hosts: string[];                        // HTTP(S) hosts the instance may call
+    endpoints: string[];                    // "host:port" TCP/TLS endpoints
+    dns_servers: string[];                  // resolver addresses, "system" for the container's resolver
+    dynamic: string|null;                   // hosts added at run time, e.g. "RDAP servers from the IANA bootstrap registry"
+  };
+  last_run: ConnectorRunSummary|null;       // newest finished run (dry runs included)
+  last_success_at: string|null;             // newest non-dry run with status succeeded or completed_with_errors
+  active_run: ConnectorRunSummary|null;     // queued or running run, if any
+  stats: {links: number; stale: number; open_proposals: number};
+  created_at: string; created_by: PrincipalRef|null; updated_at: string; updated_by: PrincipalRef|null;
+  version: number;                          // ETag / If-Match
+};
+type ConnectorRunSummary = {
+  id: string; status: ConnectorRunStatus; dry_run: boolean; partial: boolean;
+  queued_at: string; started_at: string|null; finished_at: string|null; counts: RunCounts;
+};
+type ConnectorCreate = {
+  id: string; kind: string; name: string; description?: string;
+  enabled?: boolean;                        // default true
+  mode?: 'apply'|'propose';                 // default apply
+  schedule?: string|null;                   // default: kind default_schedule
+  timezone?: string;                        // default: ASSETRA_TIMEZONE (UTC)
+  stale_after_runs?: number|null;           // default 3; 1..100 or null
+  stale_guard_percent?: number|null;        // default 50; 1..100 or null
+  timeout_seconds?: number;                 // default: kind default; 60..86400
+  match_rules?: Record<string, string[][]>|null;
+  config: Record<string, unknown>;
+  secrets?: Record<string, string>;
+};
+type ConnectorPatch = {                     // all optional; id and kind cannot change (422)
+  name?: string; description?: string; enabled?: boolean; mode?: 'apply'|'propose';
+  schedule?: string|null; timezone?: string; stale_after_runs?: number|null; stale_guard_percent?: number|null;
+  timeout_seconds?: number; match_rules?: Record<string, string[][]>|null;
+  config?: Record<string, unknown>;         // replaces the whole config: send the complete object
+  secrets?: Record<string, string|null>;    // per secret: string = set or replace, null = clear, omitted = keep
+};
+type RunRequest = {
+  dry_run?: boolean;                        // default false
+  scope?: {asset_ids: string[]}|null;       // partial run, 1..100 asset ids (kind.supports_partial)
+};
+type TestResult = {
+  ok: boolean;
+  message: string;                          // one line, e.g. "Handshake with web1.example.internal:443 succeeded"
+  duration_ms: number;
+  details: {label: string; value: string}[];  // e.g. Subject, Issuer, Valid to; never secrets or response bodies
+};
+type RunCounts = {
+  seen: number;              // distinct objects reported by the source
+  matched: number;           // objects that matched an existing asset (link, inventory id or match rule)
+  created: number; updated: number; unchanged: number;
+  proposed: number;          // proposals created or refreshed (propose mode)
+  skipped: number;           // objects not processed (linked asset soft-deleted, object limit reached)
+  errors: number;            // failed objects (validation, ambiguous match, conflict) and failed scopes
+  warnings: number;          // non-fatal problems (single invalid values dropped, stale guard triggered)
+  stale: number;             // links that became stale in this run
+  unstale: number;           // stale links reported again
+  relations_created: number; relations_removed: number;
+  fields_locked: number;     // field writes skipped because the field is locked
+  fields_conflicting: number;// field writes skipped by source_of_truth or the incumbent rule
+};
+type ConnectorRunStatus = 'queued'|'running'|'succeeded'|'completed_with_errors'|'failed'|'cancelled';
+type ConnectorRun = {
+  id: string; connector_id: string; connector_name: string; kind: string;
+  status: ConnectorRunStatus;
+  dry_run: boolean; partial: boolean; scope: {asset_ids: string[]}|null;
+  trigger: 'schedule'|'manual'|'event'|'cli';
+  triggered_by: PrincipalRef|null;          // manual and cli runs
+  job_run_id: string|null;
+  queued_at: string; started_at: string|null; finished_at: string|null; duration_ms: number|null;
+  counts: RunCounts;                        // live while running (updated after every batch)
+  stale_phase: 'applied'|'skipped_partial'|'skipped_failed'|'skipped_guard'|'disabled'|null;
+  // null until finished; skipped_partial: partial run; skipped_failed: failed or cancelled run; skipped_guard: more
+  // than stale_guard_percent of the links would have been missed; disabled: stale_after_runs is null
+  failed_scopes: {key: string; message: string}[];  // source partitions that failed (at most 200 listed)
+  error: string|null;                       // fatal error of a failed or cancelled run (≤ 4000 chars)
+  items_total: number; items_truncated: boolean;    // at most 2'000 items are stored per run
+  log_total: number; log_truncated: boolean;        // at most 1'000 log lines are stored per run
+};
+type RunItemAction = 'create'|'update'|'link'|'propose_create'|'propose_link'|'skip'|'error'
+  |'stale'|'unstale'|'relation_create'|'relation_remove'|'proposal_obsolete';
+type RunItem = {
+  seq: number; action: RunItemAction;
+  type_key: string; external_id: string|null;
+  asset: {id: string; name: string}|null;   // null when the asset does not exist (yet)
+  name: string;                             // asset name, or the name the object would get
+  changes: Record<string, {old: unknown; new: unknown; redacted?: true}>;  // keys as in history diffs
+  relation: {type_key: string; from: {id: string|null; name: string}; to: {id: string|null; name: string}}|null;
+  message: string|null;                     // reason for skip / error, e.g. "ambiguous match on [certificate_serial, issuer]: 2 assets"
+};
+type RunLogLine = {
+  seq: number; at: string; level: 'debug'|'info'|'warning'|'error'; message: string; external_id: string|null;
+};
+type ConnectorLink = AssetConnectorLink & {
+  asset: {id: string; name: string; type_key: string; status: string; deleted: boolean};
+};
+```
+
+Rules:
+- `id`: slug `^[a-z][a-z0-9_-]{1,62}$`, unique (409), immutable. `name`: 1..200 characters, unique
+  case-insensitively (409). `kind` must be available on create (422 `kind`).
+- Validation errors name the request path: `config.endpoints.1.port`, `secrets.api_key`, `schedule`, `timezone`,
+  `match_rules.tls_certificate.0`. Unknown config or secret keys → 422. Required secrets missing on create → 422.
+  Asset references are checked by the server (see below); kinds may add further database-aware checks.
+- `schedule`: cron syntax as in "Jobs and events" (422 `schedule`); `timezone`: IANA name (422).
+- `match_rules`: keys must be target types of the kind; every rule is a list of 1..4 distinct keys, each `name` or
+  an effective attribute of the type whose field type supports `unique` and is not `many`; `[]` for a type means
+  "external id link only". Field types that support `unique` (the server's `UNIQUE_CAPABLE` set; clients mirror
+  it): `string`, `int`, `decimal`, `date`, `datetime`, `enum`, `ip`, `cidr`, `mac`, `fqdn`, `url`, `email`, `semver`,
+  `asset_ref`, `principal_ref`, `secret_ref`. Not usable: `text`, `bool`, `json` and every `many` field.
+- Asset references in `config` (`format: 'asset-ref'`, at any depth, also inside arrays) are validated by the server
+  on create, PATCH and kind test: the asset must exist, not be deleted and be readable by the caller (422 `unknown or
+  unreadable asset`), and with a non-empty `x-assetra-asset-types` its type must be one of them or a subtype (422
+  `must be an asset of type a, b`). `errors[].field` is the config path, e.g. `config.endpoints.0.asset_id`. Kinds
+  may add further database-aware checks.
+- Secrets are write-only: never returned, never logged, never in history (diffs show
+  `secrets.<name>: {old: 'set'|null, new: 'set'|null}`).
+- `enabled: false` stops scheduled runs; a manual run → 409, except `dry_run: true`, which is allowed so an instance
+  can be tried before it is enabled.
+- Kind unavailable (module disabled or uninstalled): the instance stays, `kind_available: false`, no scheduled runs;
+  run and test → 409; PATCH of `config`, `secrets` or `match_rules` → 409; other fields stay editable.
+- Run: 409 `conflict` with extra `run_id` if a run of this instance is queued or running (dry runs included); 409 if
+  `scope` is given and the kind does not support partial runs; unknown or unreadable `scope.asset_ids` → 422.
+- Test: synchronous, at most 30 s, same outbound policy and SSRF guard as runs; failures are `ok: false` with a
+  message (200), not HTTP errors. 409 if the kind does not support tests.
+- DELETE removes the instance, its runs (items and log), links, relation sources and open proposals. Assets, values,
+  relations and history stay; relations it created become unmanaged (never removed automatically).
+- Run items list only objects whose action is not "unchanged". Dry-run items describe what a real run would do at
+  that moment.
+- Counts: `matched` counts every object that ends up on an existing asset (existing link, inventory id, match rule,
+  also `unchanged` objects and `link` proposals); `warnings` is the number of warning lines of the run log (also
+  those beyond the stored 1'000 lines).
+- Fetch failure (the source raises half-way): the objects received before the failure are still applied, then the
+  run ends `failed` with `stale_phase: 'skipped_failed'` (no stale counting, no relation clean-up).
+- An object with a field skipped by `source_of_truth` or the incumbent rule is planned again on every run (no
+  "unchanged" shortcut), so `fields_conflicting` reflects the current situation and the value is written as soon as
+  the incumbent instance is disabled, deleted or stale.
+- Disabling a module cancels its queued job runs and the queued runs of its connector kinds (`error: 'module <id>
+  was disabled'`); a run that is already running finishes.
+
+#### Merge rules
+
+How a run writes one field `f` of an asset for instance `I` of kind `K` (shown in the UI as explanation of the field
+provenance):
+
+1. `f` is not in the target's `fields` → never written.
+2. New asset (`create`): every reported non-empty value is written, except fields whose `source_of_truth` excludes
+   `I` (rule 5).
+3. Existing asset and `f` in `create_only` → not written.
+4. `f` locked on the asset → not written (`fields_locked`).
+5. `source_of_truth` of `f`: `manual` → not written; `kind:<k>` with `k ≠ K` or `connector:<id>` with `id ≠ I` →
+   not written (`fields_conflicting`).
+6. `source_of_truth` unset and the current value comes from another instance `J` that is enabled, still has a
+   non-stale link to the asset and still exists → not written (incumbent wins, `fields_conflicting`).
+7. Otherwise the reported value is written if it differs from the current one (manual values are overwritten).
+8. A reported empty value (`null`) clears `f` only if the current value was written by `I` (for
+   `source_of_truth: kind:<K>`, by any instance of `K`); a value the source does not report at all is left alone.
+
+Values are compared after the field type's normalisation (the same as API writes). Fields with a stored
+`source_of_truth` that does not follow the syntax are treated as `manual`.
+
+### Review queue (since 1.2)
+
+Instances in `mode: 'propose'` do not create assets or link existing assets on their own: each such decision becomes
+a proposal. Updates of assets already linked to the instance are applied by runs as in `apply` mode. Objects a
+connector reads from the inventory itself (for example the domain assets of a `dns` instance with
+`include_domain_assets`) are linked directly, since there is no identity to decide.
+
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET | `/connector-proposals?status=open&connector_id=&type=&kind=&q=&limit=&cursor=` | `connectors:read` | `Page<ConnectorProposal>`, newest first; `status` default `open` (`all` for every status); `kind` = `create` or `link`; `q` = substring of name or external id |
+| GET | `/connector-proposals/{id}` | `connectors:read` | `ConnectorProposal` |
+| POST | `/connector-proposals/{id}/accept` | `connectors:review` + `assets:write` (scope: the resulting asset) | `ProposalAccept` → `{proposal: ConnectorProposal, asset: Asset}` |
+| POST | `/connector-proposals/{id}/reject` | `connectors:review` | `{comment?: string}` (≤ 4000) → `ConnectorProposal` |
+| POST | `/connector-proposals:accept` | `connectors:review` + `assets:write` | `{ids: string[] (1..200), reason?: string}` → `{results: ProposalResult[]}` |
+| POST | `/connector-proposals:reject` | `connectors:review` | `{ids: string[] (1..200), comment?: string}` → `{results: ProposalResult[]}` |
+
+```ts
+type ConnectorProposal = {
+  id: string; connector: {id: string; name: string; kind: string};
+  kind: 'create'|'link';                    // create: new asset; link: the object is this existing asset
+  status: 'open'|'accepted'|'rejected'|'obsolete';
+  type_key: string; type_name: string; external_id: string;
+  name: string;                             // proposed name (create) or target name (link)
+  target: {id: string; name: string; type_key: string; status: string}|null;   // link only
+  matched_by: string[]|null;                // link: fields of the match rule that matched
+  values: Record<string, unknown>;          // reported values of writable fields (keys as Asset.sources)
+  changes: Record<string, {old: unknown; new: unknown; redacted?: true}>;  // what accepting would write now
+  relations: {type_key: string; direction: 'out'|'in';
+              other: {id: string|null; name: string; type_key: string}; resolvable: boolean}[];
+  redacted_fields: string[];
+  context: Record<string, unknown>;         // same as AssetConnectorLink.context
+  first_run_id: string; last_run_id: string; created_at: string; updated_at: string;
+  decided_by: PrincipalRef|null; decided_at: string|null; decision_comment: string|null;
+  result_asset_id: string|null;             // accepted: the created or linked asset
+};
+type ProposalAccept = {
+  overrides?: {                             // create proposals only (422 for link); written as manual values;
+                                            // partial: send only changed values. `attributes` is merged into the
+                                            // reported attributes key by key (a key set to null clears that value);
+                                            // omitted keys keep the connector value and its provenance
+    name?: string; status?: string; owner_id?: string|null; org_unit_id?: string|null;
+    location_id?: string|null; criticality?: string|null; attributes?: Record<string, unknown>; tags?: string[];
+  };
+  reason?: string|null;                     // history reason
+};
+type ProposalResult = { id: string; ok: boolean; status: number /* HTTP status of the single call */;
+  error: string|null; asset_id: string|null };
+```
+
+- `changes` is computed when the proposal is read, against the current asset (link) or against nothing (create),
+  with the merge rules.
+- Accept re-plans with the reported data against the current inventory: `create` creates the asset (validation →
+  422 with the `AssetCreate` field paths; a unique value now taken by another asset → 409, the next run proposes a
+  link instead); `link` needs the target to exist and not be deleted (409) and not to be linked to another external
+  id of the instance (409), then writes what the merge rules allow. The link is recorded, relations whose other end
+  exists are created (the rest follows with the next run). Already decided or obsolete proposals → 409.
+- Bulk calls process each id on its own (savepoint per id) and never fail as a whole; results keep the request
+  order.
+- Lifecycle: a run creates a proposal or refreshes the open one (values, `last_run_id`, `updated_at`) for the same
+  object; a complete run that no longer reports the object, or that resolves it otherwise (for example the asset was
+  created by hand and now matches: the `create` proposal becomes `obsolete` and a `link` proposal appears), marks it
+  `obsolete`. A rejected object is not proposed again while its reported data stays the same. Switching an instance
+  to `apply` turns its open proposals `obsolete` at the next complete run.
+- Visibility: `create` proposals are listed when the caller can read assets of the type (an unscoped grant or a
+  scope with only the `types` dimension); `link` proposals when the target is readable. Others are left out (404
+  for single reads). Confidential values are redacted like asset reads (`redacted_fields`, `redacted: true`).
+- History: `entity_type: 'connector_proposal'`, `entity_id` = proposal id, `asset_id` = resulting asset, actions
+  `accepted` and `rejected` (info), diff `{status: {old, new}, kind, type_key, external_id}`, `reason` = reason or
+  comment. The asset write of an accept is a normal `asset` event by the reviewer (`source` = the reviewer's `ui` /
+  `api`, `context = {connector_id, connector_name, run_id, proposal_id}`); connector values keep
+  `FieldProvenance.source = connector:<id>`, overrides get the reviewer's source.
+
+### Jobs and events (since 1.2)
+
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET | `/admin/jobs` | `admin.jobs:read` | `{items: JobDefinition[]}` ordered by id (jobs of disabled modules included, `enabled: false`) |
+| GET | `/admin/jobs/status` | `admin.jobs:read` | `RunnerStatus` |
+| POST | `/admin/jobs/{job_id}/run` | `admin.jobs:manage` | `{payload?: object}` → 202 `JobRun`; 404 unknown job or module disabled; 409 `manual: false` or a run is queued or running (extra `run_id`); 422 `payload.<path>` |
+| GET | `/admin/job-schedules` | `admin.jobs:read` | `{items: JobSchedule[]}` ordered by key |
+| PATCH | `/admin/job-schedules/{key}` | `admin.jobs:manage` | `{enabled?, cron?: string|null, timezone?}` → `JobSchedule`; `cron: null` restores `default_cron`; connector schedules → 409 (edit the connector) |
+| GET | `/admin/job-runs?job_id=&status=&trigger=&from=&to=&limit=&cursor=` | `admin.jobs:read` | `Page<JobRun>`, newest first; `status` comma separated |
+| GET | `/admin/job-runs/{id}` | `admin.jobs:read` | `JobRun` |
+| POST | `/admin/job-runs/{id}/retry` | `admin.jobs:manage` | 202 `JobRun` (new run, `attempt: 1`, `retry_of` = id, same payload); only `failed` or `cancelled` runs (409); connector runs → 409 (start a new run on the connector) |
+| POST | `/admin/job-runs/{id}/cancel` | `admin.jobs:manage` | `JobRun`; queued → `cancelled`; running → `cancel_requested: true`; finished → 409 |
+| GET | `/admin/event-subscribers` | `admin.jobs:read` | `{items: {id: string, module: string, pattern: string, enabled: boolean}[]}` (durable subscribers) |
+| GET | `/admin/event-deliveries?status=&subscriber=&event=&limit=&cursor=` | `admin.jobs:read` | `Page<EventDelivery>`, newest first |
+| POST | `/admin/event-deliveries/{id}/retry` | `admin.jobs:manage` | `EventDelivery` (`pending`, attempts reset); only `dead` (409) |
+
+```ts
+type JobDefinition = {
+  id: string;                               // "<module>.<name>", e.g. "core.retention", "conn_dns.check"
+  module: string; description: string;
+  enabled: boolean;                         // owning module enabled
+  manual: boolean;                          // may be triggered from the UI / API
+  payload_schema: SchemaNode|null;          // payload for manual runs (same schema format as connectors); when
+                                            // present its root is always `type: 'object'` (a job payload is an object)
+  timeout_seconds: number; max_attempts: number;
+  default_cron: string|null;                // registered schedule, null = on demand only
+  schedule: JobSchedule|null;               // the job's own schedule (connector schedules are listed separately)
+  last_run: JobRunSummary|null; active_run: JobRunSummary|null;
+};
+type JobSchedule = {
+  key: string;                              // "job:<job id>" or "connector:<instance id>"
+  job_id: string;
+  owner: {kind: 'job'|'connector'; id: string; name: string};
+  cron: string; default_cron: string|null; timezone: string; enabled: boolean;
+  editable: boolean;                        // false for connector schedules
+  next_run_at: string|null; last_enqueued_at: string|null; last_skipped_at: string|null;  // skipped: previous run still active
+  last_run: JobRunSummary|null;
+};
+type JobRunStatus = 'queued'|'running'|'succeeded'|'failed'|'retried'|'cancelled';
+// retried = this attempt failed and a new attempt was queued; failed = final failure
+type JobRun = {
+  id: string; job_id: string; schedule_key: string|null;
+  status: JobRunStatus;
+  trigger: 'schedule'|'manual'|'retry'|'event'|'cli'|'system';
+  triggered_by: PrincipalRef|null;
+  attempt: number; max_attempts: number; retry_of: string|null;   // previous attempt (automatic) or retried run (manual)
+  payload: Record<string, unknown>;
+  result: Record<string, unknown>|null;     // small summary returned by the job (≤ 16 KiB)
+  error: string|null;                       // ≤ 4000 chars, no stack trace (that goes to the server log)
+  run_after: string; started_at: string|null; finished_at: string|null; duration_ms: number|null;
+  worker_id: string|null; cancel_requested: boolean; created_at: string;
+  links: {connector_run_id?: string};       // set for core.connector-run
+};
+type JobRunSummary = Pick<JobRun, 'id'|'status'|'trigger'|'attempt'|'started_at'|'finished_at'|'duration_ms'|'error'>;
+type RunnerStatus = {
+  in_process: boolean;                      // ASSETRA_JOBS_ENABLED of the answering process
+  workers: {id: string; hostname: string; pid: number; version: string; in_process: boolean;
+            started_at: string; last_seen_at: string; concurrency: number; running: number;
+            alive: boolean}[];              // alive = last_seen_at within 60 s; dead workers listed for 24 h
+  queue: {queued: number; due: number; running: number; failed_24h: number; oldest_due_at: string|null};
+  outbox: {pending: number; retrying: number; dead: number; oldest_pending_at: string|null};
+};
+type EventDelivery = {
+  id: number; event_id: number; event_name: string; event_at: string; payload: Record<string, unknown>;
+  subscriber: string;                       // "<module>.<id>"
+  status: 'pending'|'delivered'|'dead';     // pending includes waiting retries (attempts > 0)
+  attempts: number; next_attempt_at: string|null; last_error: string|null; delivered_at: string|null;
+};
+```
+
+- Cron syntax: five fields (minute, hour, day of month, month, day of week) with `*`, lists, ranges, steps, month and
+  day names, and `L`, `W`, `#` as accepted by cronsim, or one of `@hourly`, `@daily`, `@weekly`, `@monthly`,
+  `@yearly`; no seconds field. Evaluated in the schedule's time zone (DST handled: a time inside the spring-forward gap runs
+  right after the gap, e.g. 02.30 Uhr on the switch day runs at 03.00 Uhr; a repeated autumn time runs once). Invalid → 422 with the parser message.
+- At most one queued or running run per job (per connector instance for connector runs). A schedule tick while a run
+  is still active is skipped and recorded in `last_skipped_at`. After downtime a schedule runs once, then continues
+  normally.
+- Automatic retries create a new run row per attempt with backoff (default: 3 attempts, 30 s × 4ⁿ, at most 1 h,
+  ±20 % jitter). Connector runs are not retried automatically.
+- Retention: finished job runs 30 days (`ASSETRA_JOBS_RETENTION_DAYS`), delivered events 7 days
+  (`ASSETRA_EVENTS_RETENTION_DAYS`), connector runs 90 days (`ASSETRA_CONNECTOR_RUN_RETENTION_DAYS`).
+- Event deliveries: durable subscribers get every matching event at least once, without ordering guarantee; 10
+  attempts with backoff from 10 s up to 1 h, then `dead`.
+- History (manual actions only; automatic runs are not audited): `job_schedule` / `updated` (info, diff of changed
+  fields), `job_run` / `triggered`, `retried`, `cancelled` (info, `entity_id` = run id, diff `{job_id, payload}`),
+  `event_delivery` / `retried` (info).
+
+### Connector schema format
+
+`ConnectorKind.config_schema`, `ConnectorKind.secrets_schema` and `JobDefinition.payload_schema` use a subset of JSON
+Schema 2020-12. The backend generates it from Pydantic models and normalises it, so the frontend only meets the
+keywords below. Unknown keywords and unknown `x-assetra-*` hints must be ignored; an unknown `format` renders as a
+plain text input.
+
+```ts
+type SchemaNode = {
+  type: 'object'|'array'|'string'|'integer'|'number'|'boolean';  // always one type, never a list
+  title?: string; description?: string;     // label and help text
+  default?: unknown;                        // prefilled on create
+  examples?: unknown[];                     // examples[0] as placeholder
+  // object
+  properties?: Record<string, SchemaNode>;  // declaration order = form order (unless x-assetra-order)
+  required?: string[];
+  additionalProperties?: false;             // always false
+  // array
+  items?: SchemaNode;                       // scalar → chips/list input; object → repeatable group (table)
+  minItems?: number; maxItems?: number; uniqueItems?: boolean;
+  // string
+  enum?: string[];                          // select; labels from x-assetra-enum-labels, else the value
+  minLength?: number; maxLength?: number;
+  pattern?: string;                         // ECMAScript-compatible regular expression
+  format?: 'host'|'fqdn'|'ip'|'cidr'|'uri'|'email'|'cron'|'timezone'|'asset-ref'|'textarea'|'password'|'pem';
+  // integer / number
+  minimum?: number; maximum?: number;
+  // secrets_schema properties only
+  writeOnly?: true;
+  // UI hints
+  'x-assetra-group'?: string;               // top-level properties: section heading; properties without one go first
+  'x-assetra-order'?: number;               // overrides declaration order within the object
+  'x-assetra-asset-types'?: string[];       // format asset-ref: allowed type keys (subtypes included)
+  'x-assetra-enum-labels'?: Record<string, string>;
+  'x-assetra-advanced'?: true;              // render collapsed under "Advanced"
+};
+```
+
+- Never present: `$ref`, `$defs`, `anyOf`, `oneOf`, `allOf`, `not`, `if`/`then`/`else`, `patternProperties`,
+  `const`, `null` types, tuple `items`. An optional value is a property not listed in `required`; an empty input is
+  omitted from the request (not sent as `null` or `""`).
+- Nesting: the root is an object; objects may contain objects and arrays; arrays contain scalars or objects; at most
+  three levels below the root.
+- Formats: `host` = DNS name or IP literal; `fqdn` = DNS name with at least two labels; `ip` = IPv4 or IPv6;
+  `cidr` = network; `uri` = absolute `https://` URL (`http://` only where the description says so); `cron` =
+  schedule editor (with `/meta/cron` preview); `timezone` = IANA zone picker; `asset-ref` = asset picker storing the
+  asset id; `textarea` = multi-line text; `password` / `pem` = secret inputs (single line / multi-line, never
+  prefilled).
+- `secrets_schema`: root object whose properties are all `type: 'string'`, `writeOnly: true`, `format: 'password'`
+  or `'pem'`; `required` lists the secrets needed to create an instance. The form shows "stored" for names in
+  `ConnectorInstance.secrets_set` with "Replace" and "Clear" actions and sends only changed secrets.
+- Server-side validation is authoritative; the client validates the same keywords for early feedback and maps
+  `errors[].field` (`config.endpoints.1.port`) to the form control.
+
+Example (`tls` kind, abridged):
+
+```json
+{
+  "type": "object", "additionalProperties": false, "required": ["endpoints"],
+  "properties": {
+    "endpoints": {
+      "type": "array", "title": "Endpoints", "minItems": 1, "maxItems": 1000,
+      "items": {
+        "type": "object", "additionalProperties": false, "required": ["host"],
+        "properties": {
+          "host": {"type": "string", "format": "host", "title": "Host", "maxLength": 253},
+          "port": {"type": "integer", "title": "Port", "minimum": 1, "maximum": 65535, "default": 443},
+          "sni": {"type": "string", "format": "fqdn", "title": "SNI name",
+                  "description": "Server name to send; default: the host if it is a name"},
+          "asset_id": {"type": "string", "format": "asset-ref", "title": "Secured asset",
+                       "x-assetra-asset-types": [], "description": "Relates this asset to the certificate (secured_by)"}
+        }
+      }
+    },
+    "match_domains": {"type": "boolean", "title": "Relate matching domain assets", "default": true},
+    "set_status": {"type": "boolean", "title": "Set status from expiry", "default": true},
+    "expiring_days": {"type": "integer", "title": "Expiring within (days)", "minimum": 1, "maximum": 365,
+                      "x-assetra-advanced": true},
+    "timeout_seconds": {"type": "integer", "title": "Timeout per endpoint (s)", "minimum": 1, "maximum": 60,
+                        "default": 10, "x-assetra-advanced": true}
+  }
+}
+```
+
+### History and audit events (since 1.2)
+
+| `entity_type` | `action` | Severity | `entity_id` / `asset_id` | `diff` |
+| --- | --- | --- | --- | --- |
+| `connector` | `created`, `deleted` | high | instance id / null | non-secret fields; `secrets.<name>: {old, new}` with `'set'`/`null` |
+| `connector` | `updated` | high if `config`, `secrets`, `match_rules` or `mode` changed, else info | instance id / null | changed fields `{old, new}`; config as `config.<path>` |
+| `connector` | `tested`, `run_requested` | info | instance id / null | `{ok}` / `{run_id, dry_run, partial, trigger}` |
+| `connector_run` | `finished` | info | run id / null | `{status, dry_run, partial, counts, stale_phase}` |
+| `connector_run` | `cancelled` | info | run id / null | `{connector_id, status}` (cancel request by a person) |
+| `connector_link` | `marked_stale`, `stale_cleared` | info | link id / asset id | `{connector_id, type_key, external_id, missed_runs}` |
+| `connector_proposal` | `accepted`, `rejected` | info | proposal id / resulting asset | see "Review queue" |
+| `asset` | `created`, `updated` by a connector | info | asset id / asset id | as before; actor = connector |
+| `asset` | `fields_locked`, `fields_unlocked` | info | asset id / asset id | `{fields: string[]}` |
+| `relation` | `created`, `deleted` by a connector | info | relation id / from asset | as before |
+| `job_schedule` | `updated` | info | schedule key / null | changed fields |
+| `job_run` | `triggered`, `retried`, `cancelled` | info | run id / null | `{job_id, payload}` |
+| `event_delivery` | `retried` | info | delivery id / null | `{event_id, subscriber}` |
+
+Connector writes: `actor_id: null`, `actor_name` = the instance name, `source: 'connector:<instance id>'`, `context:
+{connector_id, connector_name, connector_kind, run_id}`. Actions taken by people (`connector` changes, accepts,
+locks) have the person as actor, `source` `ui`/`api`/`cli`/`config`, and `context` where it helps
+(`{connector_id}`, `{proposal_id, run_id}`). `context` is covered by the hash chain when present.
+
+### Domain events (since 1.2)
+
+| Event | Payload |
+| --- | --- |
+| `connector.created`, `connector.updated`, `connector.deleted` | `{connector_id, kind}` |
+| `connector.run.finished` | `{connector_id, run_id, status, dry_run, partial, counts}` |
+| `connector.proposal.created` | `{proposal_id, connector_id, type_key, kind}` |
+| `connector.proposal.decided` | `{proposal_id, connector_id, status, asset_id}` |
+| `asset.stale_changed` | `{asset_id, type_key, stale}` (asset-level transitions only) |
+| `asset.locks_changed` | `{asset_id, type_key, locked, unlocked}` |
+| `job.failed` | `{job_id, run_id, attempt, final}` |
+
+Asset and relation events written by connectors keep their 1.0 names and payloads, with `source:
+'connector:<id>'`. Since 1.2 every event is also stored durably (outbox) and delivered to durable subscribers;
+payloads carry ids and field names only, never values.
+
+### Navigation (since 1.2)
+
+Connectors, the review queue and jobs are core features, so their pages are static routes of the SPA, shown by
+permission (not by `ModuleInfo.ui`). The connector modules `conn_tls` and `conn_dns` contribute no menu entries or
+asset tabs (`ui: {menu: [], asset_tabs: []}`); their kinds appear through `/connector-kinds`.
+
+| Route | Menu | Permission | Content |
+| --- | --- | --- | --- |
+| `/connectors` | top level "Connectors" | `connectors:read` | Instance list |
+| `/connectors/new?kind=` | | `connectors:manage` | Kind picker, then the generic form |
+| `/connectors/:id` | | `connectors:read` | Detail with tabs `overview`, `runs`, `objects`, `settings` (`?tab=`) |
+| `/connectors/:id/runs/:runId` | | `connectors:read` | Run detail: counts, items, log |
+| `/connectors/review` | "Connectors" → "Review queue" (badge: open count) | `connectors:read` | Proposals |
+| `/admin/jobs` | Admin → "Jobs" | `admin.jobs:read` | Tabs `schedules`, `runs`, `events`, `runners` |
 
 ### ISMS module (`/isms`, 404 while disabled)
 | Method | Path | Permission | Notes |

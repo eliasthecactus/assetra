@@ -48,7 +48,8 @@ flowchart LR
   directly to the internet; prefer a VPN, ZTNA or an authenticating proxy. See [Security](../security/index.md).
 - **The secret key is not in the backup.** Keep it in a secret store and back it up on its own.
 
-!!! note "Not in 1.0"
-    The specification describes a job runner, connectors, outgoing webhooks and SIEM forwarding via syslog or
-    webhook. These are planned for later phases and are not part of 1.0. Collect the container's stdout logs and
-    poll the audit API instead (see [Monitoring and logs](monitoring.md)).
+!!! note "Not in 1.x yet"
+    The specification describes outgoing webhooks and SIEM forwarding via syslog or webhook. These are planned for
+    later phases. Collect the container's stdout logs and poll the audit API instead (see
+    [Monitoring and logs](monitoring.md)). The job runner and connectors exist since 1.2: see
+    [Jobs and events](../admin/jobs.md) and [Connectors](../admin/connectors.md).

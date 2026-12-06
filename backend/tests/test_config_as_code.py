@@ -509,7 +509,8 @@ async def test_service_rules_apply_to_the_file(runtime: Runtime, monkeypatch: py
         ("modules.core", "the core is always enabled and cannot be listed"),
         (
             "modules.ghost",
-            "unknown module (installed: assets_apps, assets_cloud, assets_it, assets_net, assets_web, isms)",
+            "unknown module (installed: assets_apps, assets_cloud, assets_it, assets_net, assets_web, "
+            "conn_dns, conn_tls, isms)",
         ),
     ]
     assert await error_of("version: 1\ntypes: [{key: location, name: Place}]\n") == [
@@ -609,6 +610,7 @@ async def test_startup_applies_and_reports_status(
         "tags": ["pci", "tenant-prod"],
         "types": ["location", "saas_tenant"],
         "relation_types": ["backs_up"],
+        "connectors": [],
     }
     # restart with the same file: nothing to do, no audit entries
     application = create_app(_with_file(settings, path))
@@ -675,6 +677,7 @@ async def test_config_status_permissions(app: FastAPI, client: httpx.AsyncClient
             "tags": [],
             "types": [],
             "relation_types": [],
+            "connectors": [],
         },
     }
     viewer = await make_local_user(runtime, "vic", roles=["viewer"])
@@ -687,6 +690,7 @@ async def test_config_status_permissions(app: FastAPI, client: httpx.AsyncClient
             "admin.roles:manage",
             "admin.modules:manage",
             "admin.users:manage",
+            "connectors:manage",
         ]
     async for s in runtime.db.write_session():
         s.add(Role(key="module_admin", name="Modules", description="", permissions=["admin.modules:manage"]))

@@ -55,6 +55,20 @@ computing TOTP codes); `backend/tests/core/assetkit.py` for asset tests (auth co
 must work and pass its tests with every module disabled. Module tests live in `assetra_modules/<id>/tests/` with
 unique file names (`test_<id>_*.py`).
 
+### Jobs, connectors and the network (since 1.2)
+
+- The `settings` fixture sets `ASSETRA_JOBS_ENABLED=false`: tests drive the runner themselves
+  (`JobRunner(rt).run_until_idle()`, `execute_inline`) and control time with `assetra.core.clock.FakeClock`.
+- `_no_internet` (autouse, session) lets name resolution and connects reach loopback addresses only. `conn_tls`
+  tests start TLS servers on `127.0.0.1`; `conn_dns` tests replace the resolver (`conn_dns.resolve.make_resolver`)
+  and plug an `httpx.MockTransport` into `assetra.core.connectors.context.transport_factory`.
+- `backend/tests/connectors/` registers a fake connector kind (`fakekind.py`, helpers in `connkit.py`) for the
+  engine, API, configuration-as-code and CLI tests.
+- `tests/core/test_jobs_concurrency.py` (several runners, one schedule tick) runs on PostgreSQL only.
+- Performance budget of the engine (opt-in, PostgreSQL): `ASSETRA_PERF=1 ASSETRA_TEST_DB=postgres uv run pytest -s
+  tests/connectors/test_perf.py` prints the timings of a 10'000-object first run, an unchanged second run and a run
+  with 100 changes.
+
 ### Coverage
 
 CI enforces at least 80 % line coverage of `assetra.core`:

@@ -206,7 +206,54 @@ async def export_config(rt: Runtime) -> tuple[dict[str, Any], list[str]]:
             sources.append(source)
         if sources:
             doc["auth_sources"] = sources
+
+        connectors = await _connectors(rt, db, warnings)
+        if connectors:
+            doc["connectors"] = connectors
     return doc, warnings
+
+
+def connector_secret_placeholder(instance_id: str, secret: str) -> str:
+    def norm(v: str) -> str:
+        return re.sub(r"[^A-Z0-9]", "_", v.upper())
+
+    return "${CONNECTOR_" + norm(instance_id) + "_" + norm(secret) + "}"
+
+
+async def _connectors(rt: Runtime, db: AsyncSession, warnings: list[str]) -> list[dict[str, Any]]:
+    from assetra.core import crypto
+    from assetra.core.connectors import instances
+    from assetra.core.models import ConnectorInstance
+
+    out: list[dict[str, Any]] = []
+    for inst in (await db.scalars(select(ConnectorInstance).order_by(ConnectorInstance.id))).all():
+        entry: dict[str, Any] = _escape(
+            {
+                "id": inst.id,
+                "kind": inst.kind,
+                "name": inst.name,
+                "description": inst.description,
+                "enabled": inst.enabled,
+                "mode": inst.mode,
+                "schedule": inst.schedule,
+                "timezone": inst.timezone,
+                "stale_after_runs": inst.stale_after_runs,
+                "stale_guard_percent": inst.stale_guard_percent,
+                "timeout_seconds": inst.timeout_seconds,
+            }
+        )
+        if inst.match_rules is not None:
+            entry["match_rules"] = _escape(inst.match_rules)
+        entry["config"] = _escape(dict(inst.config or {}))
+        try:
+            names = sorted(instances.load_secrets(rt, inst))
+        except crypto.DecryptionError:
+            warnings.append(f"connector {inst.id}: stored secrets cannot be decrypted; secrets not exported")
+            names = []
+        if names:
+            entry["secrets"] = {n: connector_secret_placeholder(inst.id, n) for n in names}
+        out.append(entry)
+    return out
 
 
 def export_yaml(doc: dict[str, Any]) -> str:

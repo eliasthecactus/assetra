@@ -2,6 +2,7 @@ import { inject, Injectable } from '@angular/core';
 import { ApiHttp, CallOptions } from './http';
 import {
   AuthSourcesPublic,
+  CronPreview,
   Items,
   Me,
   ModuleInfo,
@@ -93,6 +94,11 @@ export class MetaApi {
 
   version(): Promise<{ version: string }> {
     return this.http.get('/meta/version', undefined, { silent: true });
+  }
+
+  /** Since 1.2: validates a cron expression and lists its next run times (UTC). */
+  cron(expr: string, timezone = 'UTC', count = 5, opts?: CallOptions): Promise<CronPreview> {
+    return this.http.get('/meta/cron', { expr, timezone, count }, opts);
   }
 }
 

@@ -27,13 +27,16 @@ The default columns are Name (always shown), **Type**, **Status**, **Owner**, **
 **Columns** picker offers two groups:
 
 - **General**: **Type**, **Status**, **Owner**, **Org unit**, **Location**, **Criticality**, **Tags**, **Updated**,
-  **Created**.
+  **Created** and, since 1.2, **Stale**.
 - **Attributes**: the fields of the selected type (including inherited and custom fields). Without a type filter,
   the picker lists the fields of all enabled types.
 
 Attribute columns render values like the detail page: dates are formatted, enum values and money amounts are shown
 readably, and confidential values you cannot read appear as **Redacted**. The column selection is part of the URL
 (`cols=`) and of saved views.
+
+Assets that connectors no longer report carry an orange **Stale** tag next to their name (or in the **Stale** column,
+if you show it). See [Stale assets](#stale-assets).
 
 !!! tip
     Filter by a type first (for example **Laptop**) and then add columns such as **Operating system**,
@@ -70,6 +73,8 @@ to a colleague, who sees the same rows (within their own permissions):
 | Parameter | Meaning |
 | --- | --- |
 | `type`, `status`, `criticality`, `tag` | Simple filters |
+| `stale` | `true` (only stale assets) or `false` (all others); since 1.2 |
+| `connector` | ID of a connector instance: assets linked to it; since 1.2 |
 | `owner` | `me` or a principal ID |
 | `org_unit`, `location` | ID (as set by the filter panel) or name |
 | `attr.<field>` | Attribute equals value, e.g. `attr.os=macOS` |
@@ -77,7 +82,7 @@ to a colleague, who sees the same rows (within their own permissions):
 | `filter` | Filter expression |
 | `include_deleted=true` | Show soft-deleted assets as well |
 | `sort` | `name`, `-name`, `updated_at`, `-updated_at`, `created_at`, `-created_at`, `type_key`, `status`, `criticality` |
-| `cols` | Comma-separated column IDs (`type`, `status`, `owner`, `org_unit`, `location`, `criticality`, `tags`, `updated_at`, `created_at`, `attr.<field>`) |
+| `cols` | Comma-separated column IDs (`type`, `status`, `owner`, `org_unit`, `location`, `criticality`, `tags`, `updated_at`, `created_at`, `stale`, `attr.<field>`) |
 | `limit` | 25, 50, 100 or 200 |
 | `view` | ID of the saved view the list was loaded from |
 
@@ -127,7 +132,7 @@ selected assets in one transaction.
 ## The asset detail page
 
 Click an asset's name to open its detail page. It shows a breadcrumb (**Assets** / type), the name with status and
-criticality tags, the asset's tags (click one to list all assets with that tag) and the actions **Edit** and
+criticality tags (and a **Stale** tag when connectors no longer report the asset), the asset's tags (click one to list all assets with that tag) and the actions **Edit** and
 **Delete**. The content is organised in tabs:
 
 | Tab | Content | Shown when |
@@ -137,6 +142,7 @@ criticality tags, the asset's tags (click one to list all assets with that tag) 
 | **Impact** | Dependencies and dependents up to six hops | always |
 | **History** | Change timeline | with `history:read` or `history.own:read` ([History](history.md)) |
 | **Protection** | Confidentiality, integrity, availability | ISMS module enabled and `isms:read` ([ISMS](isms.md)) |
+| **Sources** | Connectors that report the asset, with external ID, first and last seen and stale state; the number of links in brackets | always (since 1.2, see [Sources tab](#the-sources-tab)) |
 
 The selected tab is part of the URL, so you can link directly to an asset's history.
 
@@ -148,16 +154,108 @@ a lock icon.
 **Other stored values** appears when the asset holds values for fields its type no longer defines (for example
 after a field was removed in the type designer). These values are kept but not validated or editable.
 
-### Source badges
+### Provenance badges
 
-Next to each value, a small badge names where the current value came from: **UI**, **API**, **Import**,
-**System**, **Setup** (and the raw source name, such as `cli`, for other sources). Hover over it to see "Source:
-{source}, observed {time}". The source is recorded per field whenever the value changes, so a laptop may show its
-serial number from **Import** and its owner from **UI**.
+Next to each value, a small badge names where the current value came from:
 
-!!! note
-    Badges for **AI**, **MCP** and connector sources, and locked values (shown with a lock icon), are prepared in the
-    data model but nothing in 1.0 produces them.
+| Badge | Source |
+| --- | --- |
+| **UI** | A person in the web interface |
+| **API** | A personal or service account API token |
+| **Import** | A CSV or JSON import |
+| **CLI** | The `assetra` command-line tool |
+| **assetra.yaml** | [Configuration as code](../admin/configuration-as-code.md) |
+| **System**, **Setup** | Assetra itself, the setup wizard |
+| connector name, with a sync icon | A connector run (since 1.2); the badge is outlined in the primary colour |
+
+Hover over the badge to see the details: "Source: {source}, observed {time}", for a connector value as "Source:
+Connector {name} ({kind}), observed {time} · run {run id}". For a locked
+field the badge also shows a lock icon and the tooltip adds "Locked by {who} on {time}" and the reason, if one was
+given. The source is recorded per field whenever the value changes, so a TLS certificate may show its validity from
+the connector and its owner from **UI**.
+
+A field can show a lock without any value: a person locked an empty field so that connectors never fill it.
+
+### The Sources tab
+
+Since 1.2, the **Sources** tab lists the connector links of the asset: every connector instance that reports it,
+with one row per link.
+
+| Column | Content |
+| --- | --- |
+| **Connector** | The instance name (a link to the connector if you have `connectors:read`), its kind and the asset type. **Disabled** marks an instance that is switched off, **Module disabled** one whose connector module is disabled. |
+| **External ID** | The ID of the object in the source, for example the SHA-256 fingerprint of a certificate or a domain name. |
+| **First seen** | When a run first linked the object to this asset. |
+| **Last seen** | When a run last reported it, with a link to that **Run** (with `connectors:read`). |
+| **Stale** | **Reported** while the connector still reports the object; **Stale** with "since {time}" once it has been missing for the instance's configured number of runs. "{n} runs missed" counts the complete runs in a row without the object. |
+| **Context** | Details from the connector as key/value pairs, for example the endpoints that served a certificate. |
+
+**Refresh from this connector** (permission `connectors:run`) starts a run of that connector limited to this asset.
+It is offered only for kinds that support such partial runs (in 1.2 the DNS connector) and is disabled while the
+instance or its module is disabled. Without links, the tab says "No connector reports this asset."
+
+### Locking fields
+
+Connectors overwrite manual values by default (see [How connectors write values](#how-connectors-write-values)). A
+**lock** keeps every connector from writing a field of one asset, while people and API clients can still change it.
+Lock a field when the connector's value is wrong for this asset and your manual value must stay, for example a
+certificate status you set to **Retired** although the certificate is still served somewhere.
+
+With the permission `assets:write` within your scope, every value on the **Attributes** tab has a small lock button
+next to its provenance badge: an open lock (dimmed) for an unlocked field, a closed lock for a locked one. Deleted
+assets cannot be locked or unlocked (restore them first).
+
+1. Select the lock button next to the field.
+2. The dialog **Lock {field}** explains "Connectors no longer overwrite a locked field. Manual changes stay possible."
+   (**Unlock {field}**: "After unlocking, the next connector run may overwrite the value again.") It shows the reason
+   of an existing lock.
+3. Optionally enter a **Reason** and select **Lock** or **Unlock**.
+
+Locks work on the core properties (**Name**, **Status**, **Owner**, **Org unit**, **Location**, **Criticality**) and
+on every attribute of the type; tags cannot be locked. A lock is not an edit of the asset: it does not change the
+asset version, so nobody else's open edit form runs into a conflict. Every lock and unlock is recorded in the asset
+history (actions `fields_locked` and `fields_unlocked`, with the field names and your reason) and published as an
+event. A connector run counts the writes it skipped because of a lock as **Locked fields kept**.
+
+!!! tip "Lock or Source of truth?"
+    A lock protects one field of one asset. To keep connectors away from a field on every asset of a type, set the
+    field's **Source of truth** to **Manual only** in the [type designer](type-designer.md#source-of-truth). The
+    designer can do that only for custom types and custom fields; the fields the 1.2 connectors write belong to
+    built-in types, so for them a lock is the way.
+
+### How connectors write values
+
+Whether a connector run may change a value depends on the field's **Source of truth** (type designer) and the lock:
+
+- A locked field is never written by a connector.
+- **Default** (no source of truth): connectors overwrite manual values. Between connectors, the one that currently
+  holds the value keeps it as long as it is enabled and still reports the asset.
+- **Manual only**: no connector writes the field.
+- **Kind** or **Instance**: only connectors of that kind, or only that one instance, write the field; they overwrite
+  manual values.
+- The name is written only when a connector creates the asset, so renaming a connector-created asset is safe.
+- A connector clears a value only if it wrote that value itself; values it does not report stay untouched.
+
+The complete rules are in [Connectors](../admin/connectors.md#how-values-are-merged) and the
+[API contract](../api-contract.md#merge-rules).
+
+### Stale assets
+
+A connector link becomes **stale** when the connector's complete, successful runs no longer report the object for a
+configured number of runs in a row (three by default). An asset is stale when it has connector links and all of them
+are stale; it then shows the **Stale** tag in the list and on the detail page, where the tooltip says since when ("A
+connector has not reported this asset since {time}.").
+
+Stale is only a flag. Connectors never delete assets and never change their status because of it, and the flag
+disappears by itself when a connector reports the object again. Runs whose source partly failed (an unreachable TLS
+endpoint, a failing DNS server) do not count the objects of the failed part as missing.
+
+When you see a stale asset, check whether it still exists. If it is gone, set its status (for example **Retired**)
+or delete it; a connector skips objects whose asset is soft-deleted, so it does not bring the asset back. Purging
+removes the asset's connector links as well: a connector that still reports the object then creates a new asset
+(or proposes one). Find all
+stale assets with the **Stale** filter or the expression `stale:true` (see
+[Search and filters](search-and-filters.md#connector-filters)).
 
 ### Redacted confidential fields
 
@@ -211,6 +309,17 @@ with unsaved changes asks "You have unsaved changes. Leave anyway?" (**Leave** /
 
 If some confidential fields are redacted for you, the form says "Some confidential fields are redacted for you;
 they are kept unchanged." You cannot change them, and saving never wipes them.
+
+#### Fields held by a connector
+
+When you change a field whose current value was written by a connector and that is not locked, a hint appears below
+the field as soon as your input differs from the stored value: "Set by connector {name}; the next run will overwrite
+your change unless you lock the field." Next to it, tick **Lock after save** to keep your value: after the save,
+Assetra locks the ticked fields with the **Reason** of the form. If you change the field back to its stored value,
+the hint and the tick disappear. If saving succeeds but locking fails (for example because your scope does not allow
+it), your change stays saved and a warning says "Saved, but the fields could not be locked"; lock the field on the
+detail page instead. Without the lock, the next run of that connector may overwrite your change. The hint is shown
+only when editing an existing asset.
 
 The type of an existing asset cannot be changed. To move an asset to another type, export it, import it as the new
 type and delete the old one.

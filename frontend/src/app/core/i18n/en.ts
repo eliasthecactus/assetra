@@ -2,6 +2,7 @@ import { Widen } from './widen';
 import { adminEn } from './dict/admin';
 import { assetsEn } from './dict/assets';
 import { authEn } from './dict/auth';
+import { connectorsEn } from './dict/connectors';
 import { coreEn } from './dict/core';
 import { importEn } from './dict/import';
 import { ismsEn } from './dict/isms';
@@ -13,6 +14,7 @@ import { typesEn } from './dict/types';
 export const en = {
   ...coreEn,
   ...authEn,
+  ...connectorsEn,
   assets: assetsEn,
   isms: ismsEn,
   admin: adminEn,

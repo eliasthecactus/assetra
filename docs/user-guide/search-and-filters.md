@@ -1,7 +1,8 @@
 # Search and filters
 
 Assetra offers three ways to find assets: the **global search** in the command palette for jumping to one asset,
-the **list filters** on the Assets page (search text, type, status, criticality, org unit, tag, owner, attributes)
+the **list filters** on the Assets page (search text, type, status, criticality, org unit, tag, owner, attributes and,
+since 1.2, stale state and connector)
 and the **filter expression** language for everything the simple filters cannot express, such as `OR`, `NOT`,
 comparisons and missing values. All three respect your permissions: assets outside your scope never appear. This
 page explains how to use them in the interface, with worked examples; the complete grammar is in the
@@ -45,6 +46,8 @@ Select **Filters** to open the filter panel. Every filter you set is combined wi
 | **Owner**: **Only assets I own** | Assets whose owner is you. A link may also carry another owner (shown as "Owner: {id}"). |
 | **Deleted assets**: **Include deleted** | Also show soft-deleted assets, marked **Deleted**. |
 | **Location** | Shown only when the URL contains `location=` (name or ID of a location asset); remove it with ×. |
+| **Stale** | **Only stale** or **Not stale** (since 1.2). See [Connector filters](#connector-filters). |
+| **Connector** | Assets linked to this connector instance (since 1.2). Shown when you have `connectors:read` (or the URL already contains `connector=`). |
 | **Attribute filters** | Pick an **Attribute**, enter a **Value**, then ++enter++ or the plus button. Several attribute filters are combined with AND. |
 
 Attribute filters test for equality:
@@ -74,7 +77,8 @@ If the expression is invalid, the list stays empty and the error appears under t
 ### The essentials
 
 - A condition is `field:value` or `field <operator> value`. Fields are `type`, `status`, `name`, `owner`,
-  `org_unit`, `location`, `criticality`, `tag`, `created_at`, `updated_at` and `attr.<field name>`.
+  `org_unit`, `location`, `criticality`, `tag`, `created_at`, `updated_at`, `stale`, `connector` and
+  `attr.<field name>`.
 - Use the **field name** of an attribute (`attr.serial_number`), not its label (**Serial number**). The type
   designer and the [built-in type reference](../reference/asset-types.md) show the names.
 - `AND`, `OR` and `NOT` must be written in **capitals**. Lower-case `and` is treated as a search word.
@@ -121,6 +125,17 @@ If the expression is invalid, the list stays empty and the error appears under t
     | Production servers with more than 16 cores | `type:server AND attr.environment:production AND attr.cpu_cores > 16` |
     | Information assets with personal data | `type:information_asset AND attr.personal_data:true` |
     | Suppliers with ISO 27001 certification | `type:supplier AND attr.certifications:"ISO 27001"` |
+
+=== "Connectors"
+
+    | Question | Expression |
+    | --- | --- |
+    | Assets no connector reports any more | `stale:true` |
+    | Stale certificates of one TLS connector | `type:tls_certificate connector:tls-internal stale:true` |
+    | Certificates the TLS connector reports that expire within its warning period | `connector:tls-internal status:expiring` |
+    | Domains not covered by the DNS connector | `type:domain AND NOT connector:dns-public` |
+    | Expired certificates that are still served | `type:tls_certificate status:expired stale:false connector:tls-internal` |
+    | Domains whose registration ends in 2027, from the DNS connector | `connector:dns-public attr.expires_on >= 2027-01-01 attr.expires_on < 2028-01-01` |
 
 === "Text and names"
 
@@ -169,6 +184,29 @@ and prefixes in their canonical notation, domain names in lower case without tra
 permission `assets.confidential:read` without scope restriction; otherwise the filter is rejected with
 "attribute 'allowed_sources' is confidential". List fields match whole entries: `attr.allowed_sources:10.20.0.0/16`
 finds applications that list exactly this prefix, not those whose prefix contains `10.20.1.0/24`.
+
+## Connector filters
+
+Since 1.2, two keywords and two simple filters find assets by their [connector links](assets.md#the-sources-tab):
+
+| Filter panel | Expression | Matches |
+| --- | --- | --- |
+| **Stale**: **Only stale** | `stale:true` | Assets that have at least one connector link and whose links are all stale (the **Stale** tag) |
+| **Stale**: **Not stale** | `stale:false` | Every other asset, including assets that no connector reports at all |
+| **Connector**: an instance | `connector:<instance id>` | Assets linked to this connector instance, whether the link is fresh or stale |
+
+- Both keywords accept `:` and `=` (and `!=` for the opposite), nothing else: `stale ~ t` and `has:connector` are
+  rejected.
+- `stale` takes `true` or `false` only ("stale expects true or false").
+- `connector` takes the instance **ID** (shown on the connector page and in the URL, for example `tls-internal`),
+  not its name. An ID that does not exist simply matches nothing.
+- To combine several connectors, use `OR`: `(connector:tls-internal OR connector:tls-dmz)`.
+- An attribute that happens to be named `stale` or `connector` stays reachable as `attr.stale` / `attr.connector`.
+
+The panel filters are stored in the URL (`stale=true`, `connector=tls-internal`) and, like all other filters, in
+saved views, so a view "Stale certificates" keeps both. A typical routine: save `type:tls_certificate stale:true` as
+a shared view and check it after the connector runs; every asset in it has been missing for the configured number
+of runs and is either gone or no longer served on the configured endpoints.
 
 ## Filters and exports
 

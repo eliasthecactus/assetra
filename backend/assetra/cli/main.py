@@ -850,13 +850,13 @@ async def rotate_key(settings: Settings, new_key: str) -> dict[str, Any]:
     """Re-encrypt TOTP seeds and auth source secrets under ``new_key`` in one transaction."""
     from assetra.core import crypto, events, history
     from assetra.core.auth import bootstrap
-    from assetra.core.models import AuthSource, Principal
+    from assetra.core.models import AuthSource, ConnectorInstance, Principal
 
     old = settings.secret_key_bytes()
     new = new_key.encode()
     if crypto.fingerprint_for(old) == crypto.fingerprint_for(new):
         raise CliError("the new key is the current key")
-    counts = {"totp_secrets": 0, "auth_source_secrets": 0}
+    counts = {"totp_secrets": 0, "auth_source_secrets": 0, "connector_secrets": 0}
     async with runtime(settings) as rt, write_session(rt) as s:
         try:
             for p in (await s.scalars(select(Principal).where(Principal.totp_secret_enc.is_not(None)))).all():
@@ -871,6 +871,15 @@ async def rotate_key(settings: Settings, new_key: str) -> dict[str, Any]:
                     src.secret_enc, old, new, aad=f"auth_source:{src.id}".encode()
                 )
                 counts["auth_source_secrets"] += 1
+            for inst in (
+                await s.scalars(select(ConnectorInstance).where(ConnectorInstance.secrets_enc.is_not(None)))
+            ).all():
+                if inst.secrets_enc is None:
+                    continue
+                inst.secrets_enc = crypto.reencrypt(
+                    inst.secrets_enc, old, new, aad=f"connector:{inst.id}".encode()
+                )
+                counts["connector_secrets"] += 1
         except crypto.DecryptionError as exc:
             raise CliError(f"a stored secret cannot be decrypted with the current key: {exc}") from exc
         # The sealed setup token (if any) is simply re-issued under the new key at the next start.
@@ -905,7 +914,8 @@ def cmd_rotate_key(args: argparse.Namespace, settings: Settings) -> int:
         _out("Now set ASSETRA_SECRET_KEY (or ASSETRA_SECRET_KEY_FILE) to the new key and restart Assetra.")
     _out(
         f"re-encrypted {result['totp_secrets']} TOTP secrets and {result['auth_source_secrets']} "
-        f"auth source secrets; new key fingerprint {result['fingerprint']}"
+        f"auth source secrets ({result['connector_secrets']} connector secret sets); "
+        f"new key fingerprint {result['fingerprint']}"
     )
     return 0
 
@@ -993,6 +1003,10 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("rotate-key", help="re-encrypt stored secrets with a new ASSETRA_SECRET_KEY")
     p.add_argument("--new-key-file", required=True)
     p.set_defaults(handler=cmd_rotate_key)
+
+    from assetra.cli import jobs as jobs_cli
+
+    jobs_cli.register(sub)
 
     p = sub.add_parser("openapi", help="write the OpenAPI document (no database needed)")
     p.add_argument("--out", required=True, help="output file, or - for stdout")

@@ -43,6 +43,8 @@ SIMPLE_PARAMS = {
     "location": "location",
     "tag": "tag",
     "criticality": "criticality",
+    "stale": "stale",
+    "connector": "connector",
 }
 
 

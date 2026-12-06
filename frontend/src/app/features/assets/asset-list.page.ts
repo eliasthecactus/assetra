@@ -15,8 +15,9 @@ import { TagModule } from 'primeng/tag';
 import { TooltipModule } from 'primeng/tooltip';
 import { map } from 'rxjs';
 import { AssetsApi } from '../../api/assets.api';
+import { ConnectorsApi } from '../../api/connectors.api';
 import { DirectoryApi } from '../../api/directory.api';
-import { Asset, BulkOperation, CRITICALITIES, DEFAULT_STATUSES, EffectiveField, SavedView } from '../../api/models';
+import { Asset, BulkOperation, ConnectorInstance, CRITICALITIES, DEFAULT_STATUSES, EffectiveField, SavedView } from '../../api/models';
 import { CanDirective } from '../../core/auth/can.directive';
 import { Session } from '../../core/auth/session.service';
 import { Catalog, iconClass } from '../../core/catalog.service';
@@ -75,6 +76,7 @@ export class AssetListPage {
   private readonly router = inject(Router);
   private readonly assetsApi = inject(AssetsApi);
   private readonly directory = inject(DirectoryApi);
+  private readonly connectorsApi = inject(ConnectorsApi);
   private readonly confirm = inject(ConfirmationService);
   private readonly toast = inject(MessageService);
   protected readonly catalog = inject(Catalog);
@@ -99,6 +101,7 @@ export class AssetListPage {
   private readonly nextCursor = signal<string | null>(null);
   protected readonly selection = signal<Asset[]>([]);
   protected readonly views = signal<SavedView[]>([]);
+  protected readonly connectors = signal<ConnectorInstance[]>([]);
   protected readonly filtersOpen = signal(false);
   protected readonly saveViewOpen = signal(false);
   protected readonly bulkOpen = signal(false);
@@ -153,6 +156,20 @@ export class AssetListPage {
       .map((o) => ({ label: o.name, value: o.id }))
       .sort((a, b) => a.label.localeCompare(b.label)),
   );
+  protected readonly staleOptions = computed<Option[]>(() => {
+    this.i18n.lang();
+    return [
+      { value: 'true', label: this.i18n.t('assets.stale.only') },
+      { value: 'false', label: this.i18n.t('assets.stale.notStale') },
+    ];
+  });
+  protected readonly connectorOptions = computed<Option[]>(() => {
+    const options = this.connectors().map((c) => ({ value: c.id, label: c.name }));
+    const current = this.state().connector;
+    // A connector from the URL that the list does not know (no connectors:read) still shows by id.
+    if (current && !options.some((o) => o.value === current)) options.push({ value: current, label: current });
+    return options;
+  });
   protected readonly tagOptions = computed<Option[]>(() => this.catalog.tags().map((t) => ({ label: t.name, value: t.name })));
   protected readonly attrFieldOptions = computed<Option[]>(() =>
     this.attrFields().map((f) => ({ label: fieldLabel(f), value: f.name })),
@@ -200,6 +217,12 @@ export class AssetListPage {
     void this.catalog.loadOrgUnits().catch(() => undefined);
     void this.catalog.loadTags().catch(() => undefined);
     void this.loadViews();
+    if (this.session.has('connectors:read')) {
+      this.connectorsApi.list({}, { silent: true }).then(
+        (r) => this.connectors.set(r.items),
+        () => this.connectors.set([]),
+      );
+    }
 
     // A URL change that affects the rows → reset paging and reload.
     let previous: ListState | null = null;

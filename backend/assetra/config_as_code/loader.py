@@ -31,11 +31,22 @@ from assetra.api.schemas.auth import (
     RoleCreate,
     RolePatch,
 )
+from assetra.api.schemas.connectors import ConnectorCreate, ConnectorPatch
 from assetra.api.schemas.types import RelationTypeCreate, RelationTypePatch, TypeCreate, TypePatch
 from assetra.core.types.definitions import check_key
 
-SECTIONS = ("settings", "modules", "auth_sources", "roles", "org_units", "tags", "types", "relation_types")
-LIST_SECTIONS = ("auth_sources", "roles", "org_units", "tags", "types", "relation_types")
+SECTIONS = (
+    "settings",
+    "modules",
+    "auth_sources",
+    "roles",
+    "org_units",
+    "tags",
+    "types",
+    "relation_types",
+    "connectors",
+)
+LIST_SECTIONS = ("auth_sources", "roles", "org_units", "tags", "types", "relation_types", "connectors")
 ORG_UNIT_SEPARATOR = "/"
 
 Problem = tuple[str, str]
@@ -233,6 +244,7 @@ class ConfigFile(BaseModel):
     tags: list[Any] | None = None
     types: list[Any] | None = None
     relation_types: list[Any] | None = None
+    connectors: list[Any] | None = None  # since 1.2
 
 
 class OrgUnitItem(BaseModel):
@@ -271,6 +283,7 @@ class LoadedConfig:
     tags: list[Item] = field(default_factory=list)
     types: list[Item] = field(default_factory=list)
     relation_types: list[Item] = field(default_factory=list)
+    connectors: list[Item] = field(default_factory=list)
 
     def items(self, section: str) -> list[Item]:
         result: list[Item] = getattr(self, section)
@@ -311,6 +324,14 @@ def _source_id(v: str) -> str:
     return AuthSourceCreate._slug(v)
 
 
+def _connector_id(v: str) -> str:
+    from assetra.core.connectors.instances import SLUG
+
+    if not SLUG.match(v):
+        raise ValueError("must match ^[a-z][a-z0-9_-]{1,62}$")
+    return v
+
+
 def _tag_name(v: str) -> str:
     clean = " ".join(v.split())
     if not clean:
@@ -324,6 +345,7 @@ _SECTIONS: dict[str, _Section] = {
     "tags": _Section("name", (TagCreate,), TagPatch, _tag_name, fold_case=True),
     "types": _Section("key", (TypeCreate, TypePatch), TypePatch, check_key, extra_keys=("parent_key",)),
     "relation_types": _Section("key", (RelationTypeCreate,), RelationTypePatch, check_key),
+    "connectors": _Section("id", (ConnectorCreate,), ConnectorPatch, _connector_id),
 }
 
 

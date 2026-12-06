@@ -47,7 +47,7 @@ name: assetra
 
 services:
   assetra:
-    image: ghcr.io/eliasthecactus/assetra:1.1                  # (1)
+    image: ghcr.io/eliasthecactus/assetra:1.2                  # (1)
     build:
       context: ..
       dockerfile: deploy/Dockerfile                     # (2)
@@ -93,7 +93,7 @@ volumes:
   pg-data:
 ```
 
-1. Name of the image. `:1.1` is the moving tag of the 1.1 release line; pin a full version such as `:1.1.0` (or a
+1. Name of the image. `:1.2` is the moving tag of the 1.2 release line; pin a full version such as `:1.2.0` (or a
    digest) in production. With `docker compose up --build` the image is built from your checkout and tagged with
    this name. If you use the published or your own registry image, change the name if needed and drop `--build`.
 2. Build context is the repository root (`..` relative to `deploy/`), because the Dockerfile needs `frontend/` and
@@ -133,7 +133,7 @@ name: assetra-standalone
 
 services:
   assetra:
-    image: ghcr.io/eliasthecactus/assetra:1.1
+    image: ghcr.io/eliasthecactus/assetra:1.2
     build:
       context: ..
       dockerfile: deploy/Dockerfile
@@ -204,7 +204,7 @@ Contents of `ASSETRA_DATA_DIR` (`/data` in the image):
 | `assetra.db`, `assetra.db-wal`, `assetra.db-shm` | SQLite | The database. Do not copy these files while Assetra runs; use `assetra backup` |
 | `secret_key` | No `ASSETRA_SECRET_KEY(_FILE)` was given | Generated key, mode `0600`; never part of backups |
 | `backups/` | After `assetra backup` without `--out` | `assetra-backup-<UTC timestamp>.tar.gz`, mode `0600` |
-| `uploads/` | Reserved | Included in backups if it exists; 1.1 does not write uploaded files yet |
+| `uploads/` | Reserved | Included in backups if it exists; 1.2 does not write uploaded files yet |
 
 !!! tip "Bind mounts"
     Named volumes inherit the ownership of `/data` from the image. If you bind-mount a host directory instead, it
@@ -251,15 +251,18 @@ Keep these per-process limits in mind before adding workers or replicas:
 - **Migrations** take a PostgreSQL advisory lock, so several replicas starting at once do not run them twice.
 - **`assetra.yaml`** is applied by every process at its start; an advisory lock serialises them, and the processes
   after the first find nothing left to change.
-
-The specification's plan for several replicas with one job leader belongs to later phases; 1.x has no job runner.
+- **Background jobs** (since 1.2): every server process runs the job runner by default (`ASSETRA_JOBS_ENABLED`);
+  on PostgreSQL several runners share the queue safely. For heavier connector work, set `ASSETRA_JOBS_ENABLED=false`
+  on the web containers and run separate `assetra worker` containers. `assetra worker` needs PostgreSQL; with SQLite
+  the server's own runner is the only one. See [Jobs and events](../admin/jobs.md) and
+  [Command-line tool](cli.md#worker).
 
 ## Building the image yourself
 
 From the repository root:
 
 ```bash
-docker build -f deploy/Dockerfile --build-arg VERSION=1.1.0 -t registry.example.internal/assetra:1.1.0 .
+docker build -f deploy/Dockerfile --build-arg VERSION=1.2.0 -t registry.example.internal/assetra:1.2.0 .
 ```
 
 The Dockerfile uses BuildKit features (`# syntax=docker/dockerfile:1.7`, cache mounts), which current Docker
@@ -267,7 +270,7 @@ versions enable by default. For both architectures:
 
 ```bash
 docker buildx build -f deploy/Dockerfile --platform linux/amd64,linux/arm64 \
-  --build-arg VERSION=1.1.0 -t registry.example.internal/assetra:1.1.0 --push .
+  --build-arg VERSION=1.2.0 -t registry.example.internal/assetra:1.2.0 --push .
 ```
 
 Then set `image:` in the compose file to your tag and start without `--build`.
@@ -287,7 +290,7 @@ docker run -d --name assetra --restart unless-stopped \
   -p 127.0.0.1:8000:8000 -v assetra-data:/data \
   --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges:true \
   -e ASSETRA_BASE_URL=http://localhost:8000 \
-  registry.example.internal/assetra:1.1.0
+  registry.example.internal/assetra:1.2.0
 docker logs assetra 2>&1 | grep -i "setup token"
 ```
 

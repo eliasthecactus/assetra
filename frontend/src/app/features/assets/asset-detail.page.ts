@@ -10,22 +10,36 @@ import { MessageModule } from 'primeng/message';
 import { TabsModule } from 'primeng/tabs';
 import { TagModule } from 'primeng/tag';
 import { AssetsApi } from '../../api/assets.api';
-import { Asset, AttributeSource, EffectiveField } from '../../api/models';
+import { Asset, AssetConnectorLink, AssetSources, EffectiveField, FieldProvenance } from '../../api/models';
+import { ConnectorsApi } from '../../api/connectors.api';
 import { CanDirective } from '../../core/auth/can.directive';
 import { Session } from '../../core/auth/session.service';
 import { Catalog, iconClass } from '../../core/catalog.service';
 import { I18n, TranslatePipe } from '../../core/i18n/i18n.service';
 import { problemMessage, problemOf } from '../../core/problem';
+import { startRun } from '../connectors/run-actions';
 import { fieldLabel, groupFields } from '../../schema-ui/attributes-form';
 import { FieldValueComponent } from '../../schema-ui/field-value.component';
 import { ProtectionPanelComponent } from '../isms/protection-panel.component';
 import { HistoryPanelComponent } from './history-panel.component';
 import { ImpactPanelComponent } from './impact-panel.component';
 import { RelationsPanelComponent } from './relations-panel.component';
+import { FieldLockComponent } from './field-lock.component';
 import { SourceBadgeComponent } from './source-badge.component';
+import { SourcesPanelComponent } from './sources-panel.component';
 
-export type DetailTab = 'attributes' | 'relations' | 'impact' | 'history' | 'protection';
-const TABS: DetailTab[] = ['attributes', 'relations', 'impact', 'history', 'protection'];
+export type DetailTab = 'attributes' | 'relations' | 'impact' | 'history' | 'protection' | 'sources';
+const TABS: DetailTab[] = ['attributes', 'relations', 'impact', 'history', 'protection', 'sources'];
+
+/** Lock key of a displayed core field (`Asset.sources` keys). */
+const LOCK_KEYS: Record<string, string> = { owner: 'owner_id', org_unit: 'org_unit_id', location: 'location_id' };
+
+interface LockDraft {
+  field: string;
+  label: string;
+  lock: boolean;
+  reason: string;
+}
 
 /** Generic asset detail: attributes with sources, relations, impact, history and ISMS protection. */
 @Component({
@@ -44,6 +58,8 @@ const TABS: DetailTab[] = ['attributes', 'relations', 'impact', 'history', 'prot
     TranslatePipe,
     FieldValueComponent,
     SourceBadgeComponent,
+    FieldLockComponent,
+    SourcesPanelComponent,
     RelationsPanelComponent,
     ImpactPanelComponent,
     HistoryPanelComponent,
@@ -77,6 +93,7 @@ const TABS: DetailTab[] = ['attributes', 'relations', 'impact', 'history', 'prot
 })
 export class AssetDetailPage {
   private readonly assetsApi = inject(AssetsApi);
+  private readonly connectorsApi = inject(ConnectorsApi);
   private readonly router = inject(Router);
   private readonly confirm = inject(ConfirmationService);
   private readonly toast = inject(MessageService);
@@ -96,6 +113,16 @@ export class AssetDetailPage {
   protected readonly deleteOpen = signal(false);
   protected readonly busy = signal(false);
   protected deleteReason = '';
+  protected readonly sources = signal<AssetSources | null>(null);
+  protected readonly lockDraft = signal<LockDraft | null>(null);
+  protected readonly lockBusy = signal(false);
+  protected readonly lockError = signal<string | null>(null);
+  /** Newest `stale_since` of the asset's links (stale assets only). */
+  protected readonly staleSince = computed(() => {
+    const links = this.sources()?.links ?? [];
+    const since = links.map((l) => l.stale_since).filter((s): s is string => !!s).sort();
+    return since.at(-1) ?? null;
+  });
   protected readonly iconClass = iconClass;
 
   protected readonly type = computed(() => this.catalog.type(this.asset()?.type_key));
@@ -134,6 +161,7 @@ export class AssetDetailPage {
     this.loadError.set(null);
     try {
       this.asset.set(await this.assetsApi.get(id, { silent: true }));
+      void this.loadSources(id);
     } catch (err) {
       const p = problemOf(err);
       this.asset.set(null);
@@ -141,6 +169,15 @@ export class AssetDetailPage {
       else this.loadError.set(problemMessage(p) || p?.title || this.i18n.t('errors.loadFailed'));
     } finally {
       this.loading.set(false);
+    }
+  }
+
+  /** Connector links and provenance; missing on backends before 1.2 (the panel then shows nothing). */
+  protected async loadSources(id: string): Promise<void> {
+    try {
+      this.sources.set(await this.assetsApi.sources(id, { silent: true }));
+    } catch {
+      this.sources.set({ stale: this.asset()?.stale ?? false, links: [], fields: this.asset()?.sources ?? {} });
     }
   }
 
@@ -152,9 +189,50 @@ export class AssetDetailPage {
     return fieldLabel(f);
   }
 
-  protected source(key: string): AttributeSource | undefined {
+  protected source(key: string): FieldProvenance | undefined {
     const sources = this.asset()?.sources ?? {};
     return sources[key] ?? sources[`${key}_id`];
+  }
+
+  protected lockKey(key: string): string {
+    return LOCK_KEYS[key] ?? key;
+  }
+
+  protected openLock(field: string, label: string, lock: boolean): void {
+    this.lockError.set(null);
+    this.lockDraft.set({ field: this.lockKey(field), label, lock, reason: '' });
+  }
+
+  protected async applyLock(): Promise<void> {
+    const a = this.asset();
+    const d = this.lockDraft();
+    if (!a || !d) return;
+    this.lockBusy.set(true);
+    this.lockError.set(null);
+    try {
+      const reason = d.reason.trim() || null;
+      const body = d.lock ? { lock: [d.field], reason } : { unlock: [d.field], reason };
+      this.asset.set(await this.assetsApi.locks(a.id, body, { silent: true }));
+      this.lockDraft.set(null);
+      this.historyRevision.update((n) => n + 1);
+      this.toast.add({
+        severity: 'success',
+        summary: this.i18n.t(d.lock ? 'assets.locks.locked' : 'assets.locks.unlocked', { field: d.label }),
+        life: 3000,
+      });
+    } catch (err) {
+      const p = problemOf(err);
+      this.lockError.set(problemMessage(p) || p?.title || this.i18n.t('errors.generic'));
+    } finally {
+      this.lockBusy.set(false);
+    }
+  }
+
+  /** Partial run of the connector limited to this asset (kinds with `supports_partial`). */
+  protected async refreshFrom(link: AssetConnectorLink): Promise<void> {
+    const a = this.asset();
+    if (!a) return;
+    await startRun(this.connectorsApi, this.toast, this.i18n, link.connector, false, { asset_ids: [a.id] });
   }
 
   protected isRedacted(name: string): boolean {

@@ -6,7 +6,8 @@ import asyncio
 import os
 import secrets
 import time
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, AsyncIterator
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from typing import Any
 
@@ -121,6 +122,16 @@ class Database:
 
     async def write_session(self) -> AsyncGenerator[AsyncSession]:
         """Session for mutating requests. Caller commits explicitly; uncommitted work is rolled back."""
+        if self.is_sqlite:
+            async with self._write_lock, self.sessionmaker() as s:
+                yield s
+        else:
+            async with self.sessionmaker() as s:
+                yield s
+
+    @asynccontextmanager
+    async def writing(self) -> AsyncIterator[AsyncSession]:
+        """``write_session()`` as an async context manager (jobs, runner, CLI)."""
         if self.is_sqlite:
             async with self._write_lock, self.sessionmaker() as s:
                 yield s

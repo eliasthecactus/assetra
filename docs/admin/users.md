@@ -96,7 +96,7 @@ API: `GET /api/v1/admin/users/{id}/roles`, `POST /api/v1/admin/users/{id}/roles`
 
 ## Service accounts
 
-Service accounts are non-personal principals for integrations, scripts and future connectors ("Non-personal
+Service accounts are non-personal principals for integrations and scripts ("Non-personal
 principals for integrations. Their rights come only from token scopes."). They cannot sign in interactively and
 cannot hold roles.
 

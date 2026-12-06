@@ -9,7 +9,7 @@ name: assetra
 
 services:
   assetra:
-    image: ghcr.io/eliasthecactus/assetra:1.1
+    image: ghcr.io/eliasthecactus/assetra:1.2
     build:
       context: ..
       dockerfile: deploy/Dockerfile

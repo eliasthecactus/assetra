@@ -13,6 +13,7 @@ export const ADMIN_PAGES: { path: string; permission: string }[] = [
   { path: 'organisation', permission: 'org:write' },
   { path: 'modules', permission: 'admin.modules:manage' },
   { path: 'audit', permission: 'audit:read' },
+  { path: 'jobs', permission: 'admin.jobs:read' },
 ];
 
 /** `/admin` → first admin page the principal may open (or `/forbidden`). */
@@ -81,5 +82,12 @@ export const ADMIN_ROUTES: Routes = [
     canActivate: [permissionGuard],
     data: { permissions: ['audit:read'] },
     loadComponent: () => import('./audit.page').then((m) => m.AuditPage),
+  },
+  {
+    path: 'jobs',
+    title: 'Jobs · Assetra',
+    canActivate: [permissionGuard],
+    data: { permissions: ['admin.jobs:read'] },
+    loadComponent: () => import('./jobs.page').then((m) => m.JobsPage),
   },
 ];

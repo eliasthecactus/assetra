@@ -1,3 +1,4 @@
+import { RouterLink } from '@angular/router';
 import { Component, effect, inject, input, signal, untracked } from '@angular/core';
 import { ButtonModule } from 'primeng/button';
 import { MessageModule } from 'primeng/message';
@@ -11,7 +12,7 @@ import { changeRequestSummary, historyActionKey, LoweredDimension } from './hist
 /** Change history of an asset (newest first) with diffs, paged by cursor. */
 @Component({
   selector: 'app-history-panel',
-  imports: [ButtonModule, MessageModule, TagModule, TranslatePipe, DiffViewComponent],
+  imports: [RouterLink, ButtonModule, MessageModule, TagModule, TranslatePipe, DiffViewComponent],
   template: `
     <div class="stack" data-testid="history-panel">
       @if (error()) {
@@ -28,7 +29,13 @@ import { changeRequestSummary, historyActionKey, LoweredDimension } from './hist
               }
               <span class="muted small">
                 <time [attr.datetime]="e.at">{{ i18n.dateTime(e.at) }}</time> ·
-                {{ e.actor_name }} · {{ sourceLabel(e.source) }}
+                {{ e.actor_name }} · {{ sourceLabel(e.source, e.context?.connector_name) }}
+                @if (e.context?.run_id && e.context?.connector_id) {
+                  · <a [routerLink]="['/connectors', e.context!.connector_id, 'runs', e.context!.run_id]" data-testid="history-run">{{ 'assets.history.connectorRun' | t }}</a>
+                }
+                @if (e.context?.proposal_id) {
+                  · <span data-testid="history-proposal">{{ 'assets.history.fromProposal' | t }}</span>
+                }
               </span>
             </div>
             @if (cr) {
@@ -167,7 +174,8 @@ export class HistoryPanelComponent {
     return lowered.map((l) => `${this.i18n.t(`isms.${l.dimension}`)} ${level(l.old)} → ${level(l.new)}`).join(', ');
   }
 
-  protected sourceLabel(source: string): string {
+  protected sourceLabel(source: string, connectorName?: string | null): string {
+    if (source.startsWith('connector:')) return connectorName || source.slice('connector:'.length);
     return this.i18n.tOr(`assets.sources.${source}`, source);
   }
 }

@@ -90,6 +90,8 @@ describe('list state <-> URL', () => {
       location: null,
       tag: null,
       criticality: null,
+      stale: null,
+      connector: null,
       q: null,
       filter: null,
       include_deleted: null,
@@ -145,6 +147,28 @@ describe('list state <-> URL', () => {
   it('counts active filters (free text excluded)', () => {
     expect(activeFilterCount(parseListState({ q: 'x' }))).toBe(0);
     expect(activeFilterCount(parseListState({ type: 'a', status: 'b', 'attr.c': 'd', include_deleted: 'true' }))).toBe(4);
+  });
+
+  it('parses, serializes and queries the stale and connector filters (1.2)', () => {
+    const state = parseListState({ stale: 'true', connector: 'tls-internal' });
+    expect(state.stale).toBe('true');
+    expect(state.connector).toBe('tls-internal');
+    expect(listStateToParams(state)).toEqual({ stale: 'true', connector: 'tls-internal' });
+    expect(listStateToQuery(state)).toMatchObject({ stale: true, connector: 'tls-internal' });
+    expect(listStateToQuery(parseListState({ stale: 'false' })).stale).toBe(false);
+    expect(listStateToQuery(emptyListState()).stale).toBeNull();
+    expect(parseListState({ stale: 'yes' }).stale).toBeNull();
+    expect(combinedFilter(state)).toBe('stale:true AND connector:tls-internal');
+    expect(activeFilterCount(state)).toBe(2);
+    expect(sameQuery(emptyListState(), { ...emptyListState(), stale: 'true' })).toBe(false);
+  });
+
+  it('keeps the stale and connector filters in saved views', () => {
+    const state = parseListState({ type: 'certificate', stale: 'true', connector: 'tls-internal' });
+    const query = listStateToView(state);
+    expect(query).toMatchObject({ type: 'certificate', stale: 'true', connector: 'tls-internal' });
+    expect(viewToListState(query, 'v2')).toMatchObject({ stale: 'true', connector: 'tls-internal', view: 'v2' });
+    expect(viewToListState({ ...query, stale: 'bogus' }, 'v2').stale).toBeNull();
   });
 
   it('reloads only for changes that affect the rows', () => {

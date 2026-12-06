@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from typing import Any
 
 from sqlalchemy import func, select
@@ -253,6 +254,9 @@ def relation_type_out(reg: TypeRegistry, key: str) -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 
 
+SOURCE_OF_TRUTH = re.compile(r"^(manual|kind:[a-z][a-z0-9_-]{0,39}|connector:[a-z][a-z0-9_-]{1,62})$")
+
+
 def _field_errors(
     reg: TypeRegistry, fields: dict[str, FieldDef], taken: dict[str, str], prefix: str
 ) -> list[dict[str, Any]]:
@@ -266,6 +270,13 @@ def _field_errors(
         if fdef.ref_type is not None and fdef.ref_type not in reg.types:
             errors.append(
                 {"field": f"{prefix}.{name}.ref_type", "message": f"unknown type {fdef.ref_type!r}"}
+            )
+        if fdef.source_of_truth is not None and not SOURCE_OF_TRUTH.match(fdef.source_of_truth):
+            errors.append(
+                {
+                    "field": f"{prefix}.{name}.source_of_truth",
+                    "message": "must be null, 'manual', 'kind:<connector kind>' or 'connector:<instance id>'",
+                }
             )
     return errors
 
@@ -314,6 +325,7 @@ def check_version(current: int, expected: int) -> None:
         raise Conflict(
             f"version mismatch: resource is at version {current}, request was based on {expected}",
             current_version=current,
+            code="version_conflict",
         )
 
 

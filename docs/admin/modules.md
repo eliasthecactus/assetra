@@ -1,8 +1,8 @@
 # Modules
 
-Everything beyond the core (assets, types, relations, users, history) is a module. Assetra 1.0 ships six first-party
-modules that add asset types, relation types and, in the case of ISMS, permissions, API routes, pages and database
-migrations. **Administration → Modules** (permission `admin.modules:manage`) enables and disables them at runtime; the
+Everything beyond the core (assets, types, relations, users, history) is a module. Assetra ships eight first-party
+modules: six add asset types, relation types and, in the case of ISMS, permissions, API routes, pages and database
+migrations; since 1.2, two more add connector kinds. **Administration → Modules** (permission `admin.modules:manage`) enables and disables them at runtime; the
 setup wizard and the command line do the same. Disabling a module hides it but never deletes data.
 
 ## First-party modules
@@ -14,9 +14,14 @@ setup wizard and the command line do the same. Disabling a module hides it but n
 | Internet assets (`assets_web`) | enabled | Types `internet_asset` (abstract) → `domain`, `tls_certificate`. Relation types `resolves_to` (domain resolves to an asset), `secured_by` (asset is secured by a TLS certificate). |
 | Applications (`assets_apps`) | enabled | Types `software` (abstract) → `application`; `interface` (abstract) → `api_endpoint`; `commercial` (abstract) → `licence` (Software licence / contract). Relation types `exposed_by` (API endpoint is exposed by an application), `consumes` (asset consumes an API endpoint), `licensed_by` (application is licensed by a licence). |
 | Cloud resources (`assets_cloud`) | **disabled** | Types `cloud_object` (abstract) → `cloud_subscription`, `cloud_resource`. No relation types. |
+| TLS certificate connector (`conn_tls`, since 1.2) | enabled | Connector kind `tls`: reads the certificates served on configured TLS endpoints into `tls_certificate` assets. Does nothing until an instance is configured under **Connectors**. Requires `assets_web`. See [Connectors](connectors.md). |
+| DNS and RDAP connector (`conn_dns`, since 1.2) | enabled | Connector kind `dns`: registration data (RDAP) and DNS records of domains, and the `ip_address` assets they resolve to; checks a domain asset as soon as a person creates it (durable event subscriber `conn_dns.new-domain`). Does nothing until an instance is configured. Requires `assets_web` and `assets_net`. |
 | ISMS (`isms`) | enabled | Types `primary_asset` (abstract) → `business_process`, `information_asset`. Relation types `processes` (business process processes information asset), `stored_in` (information asset is stored in an asset). Permissions `isms:read`, `isms:write`, `isms:approve`. API routes under `/api/v1/isms`, the menu entries **ISMS** and **ISMS approvals** and the **Protection** tab on assets. Two database migrations (protection requirements, change requests for crown jewels). |
 
-All six modules depend only on the core (`core>=1.0`), not on each other, so any combination works. The core itself
+The six asset modules depend only on the core (`core>=1.0`), not on each other, so any combination of them works.
+The connector modules need the modules whose types they write: `conn_tls` needs `assets_web`, `conn_dns` needs
+`assets_web` and `assets_net`. Disabling a connector module keeps its instances, runs and links; the instances show
+**Module disabled**, do not run and their configuration cannot be edited until the module is enabled again. The core itself
 provides the types `organisation` (abstract), `location` and `supplier` and the relation types `depends_on`,
 `runs_on`, `uses`, `connects_to`, `part_of` and `supplied_by`; these are always available. Field details are in
 [Built-in asset types](../reference/asset-types.md) and [Relation types](../reference/relation-types.md); the ISMS

@@ -61,6 +61,8 @@ async def test_builtin_modules_types(app: FastAPI, client: httpx.AsyncClient, ad
         "assets_it": True,
         "assets_net": True,
         "assets_web": True,
+        "conn_dns": True,
+        "conn_tls": True,
         "isms": True,
     }
     assert mods["isms"]["ui"]["menu"][0]["route"] == "/isms"
@@ -71,6 +73,13 @@ async def test_builtin_modules_types(app: FastAPI, client: httpx.AsyncClient, ad
     api_fields = {f["name"]: f for f in types["api_endpoint"]["effective_fields"]}
     assert api_fields["allowed_sources"]["many"] is True
     assert api_fields["allowed_sources"]["sensitivity"] == "confidential"
+    cert_fields = {f["name"]: f for f in types["tls_certificate"]["effective_fields"]}
+    assert {"self_signed", "signature_algorithm", "chain"} <= set(cert_fields)
+    assert "RSA-1024" in cert_fields["key_type"]["values"] and "other" in cert_fields["key_type"]["values"]
+    domain_fields = {f["name"] for f in types["domain"]["effective_fields"]}
+    assert {"cname", "mail_servers", "registry_status"} <= domain_fields
+    kinds = {k["key"]: k["module"] for k in (await client.get(f"{API}/connector-kinds")).json()["items"]}
+    assert kinds == {"tls": "conn_tls", "dns": "conn_dns"}
     rels = {r["key"] for r in (await client.get(f"{API}/relation-types")).json()["items"]}
     assert {"runs_on", "in_prefix", "secured_by", "exposed_by", "processes"} <= rels
 

@@ -40,6 +40,12 @@ export const routes: Routes = [
         loadComponent: () => import('./features/import/import-wizard.page').then((m) => m.ImportWizardPage),
       },
       {
+        path: 'connectors',
+        canActivate: [permissionGuard],
+        data: { permissions: ['connectors:read'] },
+        loadChildren: () => import('./features/connectors/connectors.routes').then((m) => m.CONNECTOR_ROUTES),
+      },
+      {
         path: 'isms',
         canActivate: [permissionGuard],
         data: { permissions: ['isms:read'], module: 'isms' },

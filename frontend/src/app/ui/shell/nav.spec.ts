@@ -6,6 +6,7 @@ import { provideRouter } from '@angular/router';
 import { ModuleInfo } from '../../api/models';
 import { Session } from '../../core/auth/session.service';
 import { I18n } from '../../core/i18n/i18n.service';
+import { ReviewCount } from '../../features/connectors/review-count.service';
 import { moduleLabelKey, Navigation } from './nav';
 
 const isms = (enabled: boolean, menu: ModuleInfo['ui']['menu']): ModuleInfo => ({
@@ -31,7 +32,7 @@ describe('Navigation module entries', () => {
         provideHttpClient(),
         provideHttpClientTesting(),
         provideRouter([]),
-        { provide: Session, useValue: { modules, has: (...p: string[]) => p.every((x) => perms().has(x)) } },
+        { provide: Session, useValue: { modules, loggedIn: () => false, has: (...p: string[]) => p.every((x) => perms().has(x)) } },
       ],
     });
     TestBed.inject(I18n).setLang('en');
@@ -67,5 +68,49 @@ describe('Navigation module entries', () => {
     modules.set([isms(true, [{ label: 'ISMS', route: '/isms', icon: 'shield', permission: 'isms:read' }])]);
     perms.set(new Set());
     expect(items()).toEqual([]);
+  });
+});
+
+describe('Navigation connector and jobs entries (1.2)', () => {
+  const perms = signal(new Set<string>());
+  const open = signal(0);
+  const routes = () =>
+    TestBed.inject(Navigation)
+      .items()
+      .filter((i) => ['/connectors', '/connectors/review', '/admin/jobs'].includes(i.route))
+      .map((i) => [i.label, i.route, i.section, i.badge ?? null]);
+
+  beforeEach(() => {
+    TestBed.configureTestingModule({
+      providers: [
+        provideZonelessChangeDetection(),
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        provideRouter([]),
+        { provide: Session, useValue: { modules: signal([]), loggedIn: () => false, has: (...p: string[]) => p.every((x) => perms().has(x)) } },
+        { provide: ReviewCount, useValue: { open, refresh: () => undefined } },
+      ],
+    });
+    TestBed.inject(I18n).setLang('en');
+    perms.set(new Set());
+    open.set(0);
+  });
+
+  it('hides the entries without permissions', () => {
+    expect(routes()).toEqual([]);
+  });
+
+  it('shows connectors and the review queue with connectors:read, the open count as badge', () => {
+    perms.set(new Set(['connectors:read']));
+    open.set(4);
+    expect(routes()).toEqual([
+      ['Connectors', '/connectors', 'main', null],
+      ['Review queue', '/connectors/review', 'main', 4],
+    ]);
+  });
+
+  it('shows jobs in the admin section with admin.jobs:read', () => {
+    perms.set(new Set(['admin.jobs:read']));
+    expect(routes()).toEqual([['Jobs', '/admin/jobs', 'admin', null]]);
   });
 });

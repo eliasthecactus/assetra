@@ -90,6 +90,21 @@
       font-weight: 600;
     }
   }
+  li.child a {
+    padding-left: 1.6rem;
+    font-size: 0.925rem;
+  }
+  .nav-badge {
+    margin-left: auto;
+    min-width: 1.4rem;
+    padding: 0 0.35rem;
+    border-radius: 999px;
+    background: var(--p-primary-color);
+    color: var(--p-primary-contrast-color);
+    font-size: 0.75rem;
+    font-weight: 600;
+    text-align: center;
+  }
 }
 
 .content {

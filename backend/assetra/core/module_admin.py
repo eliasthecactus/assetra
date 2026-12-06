@@ -61,6 +61,10 @@ async def record_module_change(
         return False
     await rt.modules.set_enabled(db, module_id, enabled)
     await sync_definitions(db, rt.modules)
+    if not enabled:
+        from assetra.core.jobs.queue import cancel_queued_of_module
+
+        await cancel_queued_of_module(db, rt.modules, module_id)
     action = "enabled" if enabled else "disabled"
     await history.record(
         db,

@@ -35,7 +35,8 @@ def compute_hash(prev_hash: str, fields: dict[str, Any]) -> str:
 
 
 def _hashed_fields(ev: ChangeEvent) -> dict[str, Any]:
-    return {
+    """Hashed content. ``context`` (since 1.2) is included only when set, so older rows hash as before."""
+    fields: dict[str, Any] = {
         "entity_type": ev.entity_type,
         "entity_id": ev.entity_id,
         "asset_id": ev.asset_id,
@@ -49,6 +50,9 @@ def _hashed_fields(ev: ChangeEvent) -> dict[str, Any]:
         "token_id": ev.token_id,
         "at": ev.at.isoformat(),
     }
+    if ev.context is not None:
+        fields["context"] = ev.context
+    return fields
 
 
 async def _chain_head(session: AsyncSession) -> str:
@@ -74,8 +78,12 @@ async def record(
     source: str | None = None,
     severity: str = "info",
     at: datetime | None = None,
+    context: dict[str, Any] | None = None,
 ) -> ChangeEvent:
-    """Append one event in the caller's transaction. ``source`` defaults to ``ctx.source``."""
+    """Append one event in the caller's transaction. ``source`` defaults to ``ctx.source``.
+
+    ``context`` (since 1.2) links the event to a connector run, proposal or job run; it is hash-chained.
+    """
     prev = await _chain_head(session)
     ev = ChangeEvent(
         entity_type=entity_type,
@@ -91,6 +99,7 @@ async def record(
         token_id=ctx.token_id,
         prev_hash=prev,
         at=at or utcnow(),
+        context=context or None,
     )
     ev.hash = compute_hash(prev, _hashed_fields(ev))
     session.add(ev)

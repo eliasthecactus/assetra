@@ -1,8 +1,8 @@
 # Threat model
 
 The specification (section 21) requires a STRIDE threat model per module before release. This page is that model
-for Assetra 1.1: the core platform, the modules shipped with it and configuration as code (`assetra.yaml`), which is
-new in this release. It is written from the code. Every mitigation names the mechanism and the file or page where it
+for Assetra 1.2: the core platform, the modules shipped with it, configuration as code (`assetra.yaml`) and, new in
+1.2, the job runner, the durable outbox, the connector framework and the connectors `conn_tls` and `conn_dns`. It is written from the code. Every mitigation names the mechanism and the file or page where it
 lives, and every threat states what remains. Risks that remain on purpose are collected in
 [Residual and accepted risks](#residual-and-accepted-risks).
 
@@ -20,9 +20,10 @@ they start with another top-level directory.
 | Backend (FastAPI app) and the `assetra` command-line tool | Reverse proxy, TLS configuration and the network around Assetra |
 | Angular SPA, served by the same container | Identity providers and their MFA policies |
 | SQLite (standalone) and PostgreSQL storage | Host, container runtime and database server hardening |
-| Container image and compose files in `deploy/` | Later-phase features that are not in 1.1: connectors, webhooks and SIEM forwarding, MCP server, AI features, share links, extensions |
+| Container image and compose files in `deploy/` | Later-phase features that are not in 1.2: webhooks and SIEM forwarding, MCP server, AI features, share links, extensions, connectors that run outside the process |
 | CI pipeline that builds, scans and signs images (`.github/workflows/ci.yml`) | |
-| Modules `assets_it`, `assets_net`, `assets_web`, `assets_apps`, `assets_cloud`, `isms` | |
+| Modules `assets_it`, `assets_net`, `assets_web`, `assets_apps`, `assets_cloud`, `isms`, `conn_tls`, `conn_dns` | |
+| Job runner, outbox and connector framework (since 1.2) | |
 
 Assumptions, as in the [exposure model](index.md#exposure-model): Assetra runs on an internal network behind a
 TLS-terminating reverse proxy, `ASSETRA_TRUSTED_PROXIES` names only that proxy, the identity provider enforces MFA,
@@ -285,6 +286,33 @@ Code: `assetra/config_as_code/` (`loader.py`, `apply.py`, `export.py`), settings
 | CC-4 | T | Drift between file and UI | Declared fields are reapplied at every start; applying an unchanged file writes nothing | Objects removed from the file are not removed from Assetra, for example a role mapping that grants a role |
 | CC-5 | E, D | Unsafe parsing or a broken file | `yaml.safe_load` (no object construction); strict mode (default) refuses to start on any problem, like a failed migration | With `ASSETRA_CONFIG_STRICT=false` the app starts without the file, so declared hardening may be missing; watch the status endpoint |
 
+### Job runner and durable outbox (since 1.2)
+
+Code: `assetra/core/jobs/`, `assetra/cli/jobs.py`, `assetra/api/routers/jobs.py`.
+
+| ID | STRIDE | Threat | Mitigation as implemented | Residual risk |
+| --- | --- | --- | --- | --- |
+| JOB-1 | E | Triggering arbitrary code through the jobs API | Only registered jobs (`JobSpec`) can be queued; `admin.jobs:manage` for trigger, retry, cancel and schedule changes; payloads are validated against the job's Pydantic model; `manual: false` jobs (connector runs) cannot be triggered here | Low |
+| JOB-2 | D | Busy loops or lock contention from an idle runner | An idle step is one indexed read per duty without a write lock; poll interval `ASSETRA_JOBS_POLL_SECONDS`; work queued by the process wakes the runner after the commit | Low |
+| JOB-3 | T | Two runners executing the same run, or a lost runner overwriting a result | Claims with `FOR UPDATE SKIP LOCKED` (PostgreSQL) or the single SQLite writer; leases with heartbeats; every finishing update is conditional on `status = 'running'` and the lease owner | A job whose lease expires while it still runs may run twice; jobs are written to be idempotent |
+| JOB-4 | R | Admin actions on jobs without trace | Trigger, retry, cancel, schedule changes and delivery retries are history events (`job_run`, `job_schedule`, `event_delivery`) | Low |
+| JOB-5 | D | Outbox growth or a failing subscriber blocking others | Fan-out per subscriber, deliveries with backoff and `max_attempts`, then `dead`; retention deletes delivered events and expires stuck deliveries | Dead deliveries need an administrator to retry them |
+| JOB-6 | I | Secrets in job results or errors | Results are bounded JSON written by the job; connector secrets never enter payloads (only the run id) | Module jobs must keep secrets out of results |
+
+### Connector framework (since 1.2)
+
+Code: `assetra/core/connectors/`, `assetra/api/routers/connectors.py`.
+
+| ID | STRIDE | Threat | Mitigation as implemented | Residual risk |
+| --- | --- | --- | --- | --- |
+| CON-1 | E, I | `connectors:manage` makes Assetra reach internal hosts (SSRF by configuration) | Creating, deleting and changing `config`, `secrets` or `match_rules` needs re-authentication and is a high-severity history event; every kind declares an outbound policy derived from its config: HTTP only to listed hosts (https unless allowed), TCP only to configured `(host, port)` pairs, DNS only to configured resolvers; the SSRF guard (metadata, link-local, multicast, unspecified, reserved, `ASSETRA_OUTBOUND_DENY_CIDRS`) applies to every resolved address, with IP pinning and no redirects; test results show labels and short values, never response bodies | Private addresses stay reachable by design; restrict with `ASSETRA_OUTBOUND_DENY_CIDRS` and give `connectors:manage` to administrators only |
+| CON-2 | I | Disclosure of connector credentials | Secrets are encrypted with the instance key (AES-GCM, associated data `connector:<id>`), write-only in the API, shown as `set` in history, exported as `${CONNECTOR_<ID>_<NAME>}` placeholders, re-encrypted by `assetra rotate-key` | Anyone with the secret key and a database copy can decrypt them, as for all secrets at rest |
+| CON-3 | T | A connector overwriting human decisions | Field locks, `source_of_truth: manual`, the incumbent rule and create-only fields; every write is an asset history event with the connector as actor and run context; propose mode routes new objects through the review queue | A connector with `apply` mode writes its fields; review the mode per instance |
+| CON-4 | T, D | A broken source deleting or flagging the inventory | Connectors never delete assets; stale marking has a guard (the stale phase is skipped when more than `stale_guard_percent` of at least 10 fresh links would go stale at once) and is skipped after fetch failures and for failed scopes | A source that silently omits objects marks them stale after `stale_after_runs` runs |
+| CON-5 | I | Review queue or run items revealing assets the reader may not see | Proposals are filtered by read scope (404 otherwise); confidential values are redacted in proposals and run items like in asset reads | Run log lines are written by the kind; kinds must not log values |
+| CON-6 | D | Huge or slow sources | Per-kind object limit, run timeout (at most 24 h), 4 MiB HTTP response limit, bounded run log (1'000 lines), one active run per instance | Low |
+| CON-7 | E | Reviewer creating assets outside their scope | Accepting needs `connectors:review` plus `assets:write`, and the asset service checks the reviewer's scope for the write | Low |
+
 ## Modules
 
 Asset type modules add type definitions (YAML) and relation types only: no endpoints, permissions, background jobs
@@ -317,7 +345,7 @@ Types: `internet_asset`, `domain`, `tls_certificate`.
 
 | ID | STRIDE | Threat | Mitigation as implemented | Residual risk |
 | --- | --- | --- | --- | --- |
-| WEB-1 | T | Changed expiry dates hide an upcoming domain or certificate expiry | History of every change | Assetra does not check values against DNS or certificates |
+| WEB-1 | T | Changed expiry dates hide an upcoming domain or certificate expiry | History of every change; since 1.2 `conn_tls` and `conn_dns` can report the real values (lock a field to keep a manual value) | Without a configured connector, values are not checked |
 | WEB-2 | I | Registrar, name servers, certificate details | `assets:read` | Low: mostly public information |
 
 ### assets_apps
@@ -352,6 +380,27 @@ Code: `assetra_modules/isms/protection.py`, `approval.py`, `api.py`;
 | IS-5 | R | Denying a request or decision | Requests, approvals, rejections (comment required) and withdrawals are `change_event` rows; approvals and rejections are `high` | None |
 | IS-6 | I | The crown jewel list is an attacker's target list | `isms:read` plus `assets:read`; overview and request lists use the read scope | Restrict `isms:read` |
 | IS-7 | E | Approval through an API token | Service account tokens cannot decide; a personal token needs `isms:approve` within its owner's grants | Approvals need no re-authentication, so a personal token with `isms:approve` can approve |
+
+### conn_tls (since 1.2)
+
+Kind `tls`: TLS handshakes to configured endpoints; writes `tls_certificate` assets and `secured_by` relations.
+
+| ID | STRIDE | Threat | Mitigation as implemented | Residual risk |
+| --- | --- | --- | --- | --- |
+| TLS-1 | I | Port scanning of internal hosts through endpoint lists | Outbound policy limited to the configured `(host, port)` pairs, SSRF guard, re-authentication and history for config changes; only certificate metadata is stored | Reachability of internal ports is visible to `connectors:manage` holders |
+| TLS-2 | S | A spoofed server delivering a fake certificate | Certificates are inventoried, not trusted: verification is off on purpose; the fingerprint identifies the exact certificate, and a new fingerprint is a new asset | An attacker in the path can make a fake certificate appear in the inventory |
+| TLS-3 | D | Legacy protocol support weakening other connections | `allow_legacy_tls` is per instance and only affects that instance's handshakes | Low |
+
+### conn_dns (since 1.2)
+
+Kind `dns`: DNS queries and RDAP lookups; writes `domain` and `ip_address` assets and `resolves_to` relations; a
+durable subscriber starts a partial run when a person creates a domain asset.
+
+| ID | STRIDE | Threat | Mitigation as implemented | Residual risk |
+| --- | --- | --- | --- | --- |
+| DNS-1 | I | Leaking internal domain names to public resolvers or RDAP servers | Resolvers are configurable (internal resolvers stay internal); RDAP can be switched off or pointed at a mirror; RDAP queries only go to servers of the bootstrap registry (dynamic allowlist) | Listed public domains are sent to their registry's RDAP server by design |
+| DNS-2 | T | Spoofed DNS answers creating wrong IP assets or relations | Answers are observations recorded with provenance; relations from earlier answers expire only after `stale_after_runs` runs | No DNSSEC validation of answers |
+| DNS-3 | D | Large or hostile RDAP answers | 1 MiB limit, no redirects, 429 stops queries to that server for the run, RDAP errors never fail a domain | Low |
 
 ## Residual and accepted risks
 
@@ -397,8 +446,9 @@ applies to `nosec` and `nosemgrep` markers.
   history, outbound calls, import and export, the CLI, configuration as code or the HTTP headers.
 - Every new module adds its own section under [Modules](#modules) before it is released, including asset type
   modules (sensitive fields, new permissions, endpoints, outbound calls).
-- Later-phase features add their own section before release: connectors (credential storage, outbound allowlists),
-  webhooks and SIEM forwarding, the MCP server, AI features, share links and extensions.
+- Later-phase features add their own section before release: webhooks and SIEM forwarding, the MCP server, AI
+  features, share links and extensions. Every new connector kind adds a module section (outbound policy, stored
+  secrets, what it writes).
 - Findings from reviews are fixed, with the mitigation recorded in the relevant row, or added to
   [Residual and accepted risks](#residual-and-accepted-risks) with a reason. Keep the known risks in sync with
   [Security](index.md).

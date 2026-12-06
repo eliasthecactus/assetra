@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, PlainSerializer, WithJsonSchema
+from pydantic import BaseModel, ConfigDict, Field, PlainSerializer, WithJsonSchema, field_serializer
 
 from assetra.core.models import ChangeEvent as ChangeEventRow
 
@@ -84,6 +84,19 @@ class ModuleInfo(BaseModel):
     ui: ModuleUi
 
 
+class ChangeContext(BaseModel):
+    """Since 1.2: what a history event belongs to (all keys optional)."""
+
+    model_config = ConfigDict(extra="allow")
+
+    connector_id: str | None = None
+    connector_name: str | None = None
+    connector_kind: str | None = None
+    run_id: str | None = None
+    proposal_id: str | None = None
+    job_run_id: str | None = None
+
+
 class ChangeEvent(BaseModel):
     id: int
     entity_type: str
@@ -97,6 +110,11 @@ class ChangeEvent(BaseModel):
     diff: dict[str, Any]
     reason: str | None
     at: UtcDatetime
+    context: ChangeContext | None = None
+
+    @field_serializer("context")
+    def _context(self, value: ChangeContext | None) -> dict[str, Any] | None:
+        return value.model_dump(exclude_none=True) if value is not None else None
 
     @classmethod
     def from_row(cls, ev: ChangeEventRow, diff: dict[str, Any] | None = None) -> ChangeEvent:
@@ -113,4 +131,5 @@ class ChangeEvent(BaseModel):
             diff=(ev.diff or {}) if diff is None else diff,
             reason=ev.reason,
             at=ev.at,
+            context=ChangeContext.model_validate(ev.context) if ev.context else None,
         )

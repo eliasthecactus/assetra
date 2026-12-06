@@ -1,8 +1,9 @@
-import { Component, computed, inject, input } from '@angular/core';
+import { Component, computed, inject, input, model } from '@angular/core';
 import { AbstractControl, ReactiveFormsModule } from '@angular/forms';
 import { EffectiveField } from '../api/models';
 import { I18n, TranslatePipe } from '../core/i18n/i18n.service';
 import { AttributesForm, fieldLabel, groupFields } from './attributes-form';
+import { ConnectorHintComponent } from './connector-hint.component';
 import { FieldInputComponent } from './field-input.component';
 import { FieldListInputComponent } from './field-list-input.component';
 import { FieldError } from './field-validation';
@@ -13,7 +14,7 @@ import { FieldError } from './field-validation';
  */
 @Component({
   selector: 'app-dynamic-form',
-  imports: [ReactiveFormsModule, FieldInputComponent, FieldListInputComponent, TranslatePipe],
+  imports: [ReactiveFormsModule, ConnectorHintComponent, FieldInputComponent, FieldListInputComponent, TranslatePipe],
   template: `
     <div [formGroup]="form()" class="stack">
       @for (group of groups(); track group.key) {
@@ -57,6 +58,15 @@ import { FieldError } from './field-validation';
                 @if (f.help) {
                   <span class="help" [id]="id + '-help'">{{ f.help }}</span>
                 }
+                @if (connectorHint(f, ctrl); as connector) {
+                  <app-connector-hint
+                    [field]="f.name"
+                    [connector]="connector"
+                    [hintId]="id + '-connector'"
+                    [lock]="lockAfterSave().includes(f.name)"
+                    (lockChange)="setLockAfterSave(f.name, $event)"
+                  />
+                }
                 @if (error) {
                   <span class="error-text" [id]="id + '-error'" role="alert">{{ error }}</span>
                 }
@@ -81,6 +91,10 @@ export class DynamicFormComponent {
   readonly submitted = input(false);
   readonly redacted = input<string[]>([]);
   readonly idPrefix = input('attr-');
+  /** Connector name by attribute name, for fields whose current value a connector wrote (edit form only). */
+  readonly connectorHints = input<Record<string, string>>({});
+  /** Attribute names to lock against connectors after the save. */
+  readonly lockAfterSave = model<string[]>([]);
 
   protected readonly groups = computed(() => groupFields(this.fields()));
 
@@ -92,8 +106,23 @@ export class DynamicFormComponent {
     return f.type === 'text' || !!f.many || f.type === 'multi_enum';
   }
 
+  /** Connector name when the hint applies: a connector wrote the value and may write it again. */
+  protected connectorHint(f: EffectiveField, ctrl: AbstractControl | undefined): string | null {
+    if (!ctrl || ctrl.disabled || f.source_of_truth === 'manual') return null;
+    return this.connectorHints()[f.name] ?? null;
+  }
+
+  protected setLockAfterSave(name: string, lock: boolean): void {
+    const rest = this.lockAfterSave().filter((n) => n !== name);
+    this.lockAfterSave.set(lock ? [...rest, name] : rest);
+  }
+
   protected describedBy(f: EffectiveField, id: string, hasError: boolean): string | null {
-    const ids = [f.help ? `${id}-help` : null, hasError ? `${id}-error` : null].filter(Boolean);
+    const ids = [
+      f.help ? `${id}-help` : null,
+      this.connectorHint(f, this.form().controls[f.name]) ? `${id}-connector` : null,
+      hasError ? `${id}-error` : null,
+    ].filter(Boolean);
     return ids.length ? ids.join(' ') : null;
   }
 

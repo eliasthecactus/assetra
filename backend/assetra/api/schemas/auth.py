@@ -382,6 +382,7 @@ class ConfigManaged(BaseModel):
     tags: list[str]
     types: list[str]
     relation_types: list[str]
+    connectors: list[str] = []  # since 1.2
 
 
 class ConfigStatus(BaseModel):

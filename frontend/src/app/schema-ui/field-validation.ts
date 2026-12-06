@@ -47,6 +47,14 @@ export function isCidr(value: string): boolean {
   return isIPv6(addr) && bits <= 128;
 }
 
+export function isFqdn(value: string): boolean {
+  return FQDN.test(value);
+}
+
+export function isEmail(value: string): boolean {
+  return EMAIL.test(value);
+}
+
 export function isUrl(value: string): boolean {
   try {
     const url = new URL(value);

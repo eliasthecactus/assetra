@@ -198,6 +198,7 @@ def check_version(row: Asset, expected: int) -> None:
         raise Conflict(
             f"version mismatch: asset is at version {row.version}, request was based on {expected}",
             current_version=row.version,
+            code="version_conflict",
         )
 
 
@@ -471,21 +472,61 @@ async def _set_tags(session: AsyncSession, row: Asset, names: list[str]) -> None
 
 
 async def _touch_sources(
-    session: AsyncSession, asset_id: str, keys: Iterable[str], source: str, removed: Iterable[str] = ()
+    session: AsyncSession,
+    asset_id: str,
+    keys: Iterable[str],
+    source: str,
+    removed: Iterable[str] = (),
+    *,
+    run_id: str | None = None,
 ) -> None:
+    """Record ``source`` (and the connector ``run_id``) for written keys; drop unlocked rows of cleared keys.
+
+    Reads all rows of the asset in one query; locks (and who set them) survive every write.
+    """
+    keys = list(keys)
+    removed = list(removed)
+    if not keys and not removed:
+        return
     now = utcnow()
+    rows = {
+        r.field: r
+        for r in (
+            await session.scalars(select(AttributeSource).where(AttributeSource.asset_id == asset_id))
+        ).all()
+    }
     for key in keys:
-        row = await session.get(AttributeSource, (asset_id, key))
+        row = rows.get(key)
         if row is None:
-            session.add(AttributeSource(asset_id=asset_id, field=key, source=source, observed_at=now))
+            session.add(
+                AttributeSource(asset_id=asset_id, field=key, source=source, observed_at=now, run_id=run_id)
+            )
         else:
             row.source = source
             row.observed_at = now
+            row.run_id = run_id
     for key in removed:
-        row = await session.get(AttributeSource, (asset_id, key))
+        row = rows.get(key)
         if row is not None and not row.locked:
             await session.delete(row)
     await session.flush()
+
+
+async def _write_sources(
+    session: AsyncSession,
+    asset_id: str,
+    present: list[str],
+    removed: list[str],
+    source: str,
+    opts: WriteOptions,
+) -> None:
+    if opts.attribute_source is None:
+        await _touch_sources(session, asset_id, present, source, removed, run_id=opts.run_id)
+        return
+    special = [k for k in present if opts.attribute_source_for is None or k in opts.attribute_source_for]
+    plain = [k for k in present if k not in special]
+    await _touch_sources(session, asset_id, special, opts.attribute_source, removed, run_id=opts.run_id)
+    await _touch_sources(session, asset_id, plain, source)
 
 
 def _apply_state(row: Asset, state: AssetState) -> None:
@@ -536,6 +577,12 @@ class WriteOptions:
     perm: str = "assets:write"
     source: str | None = None  # attribute source / history source; default ctx.source
     reason: str | None = None
+    # Since 1.2: connector run that writes, history context, and an attribute source that differs from the
+    # history source (the review queue keeps "connector:<id>" while the reviewer is the actor).
+    run_id: str | None = None
+    context: dict[str, Any] | None = None
+    attribute_source: str | None = None
+    attribute_source_for: frozenset[str] | None = None  # keys that get attribute_source (None = all)
 
 
 async def create_asset(
@@ -601,7 +648,7 @@ async def create_asset(
     await session.flush()
     diff = state_diff(None, state)
     source = opts.source or ctx.source
-    await _touch_sources(session, row.id, (source_key(k) for k in diff), source)
+    await _write_sources(session, row.id, [source_key(k) for k in diff], [], source, opts)
     await history.record(
         session,
         ctx,
@@ -612,6 +659,7 @@ async def create_asset(
         diff={"type_key": {"old": None, "new": type_key}, **diff},
         reason=opts.reason or data.get("reason"),
         source=source,
+        context=opts.context,
     )
     events.stage(session, _event("asset.created", ctx, {"asset_id": row.id, "type_key": type_key}))
     return row
@@ -683,7 +731,7 @@ async def patch_asset(
     source = opts.source or ctx.source
     present = [source_key(k) for k, v in diff.items() if not is_empty(v["new"])]
     removed = [source_key(k) for k, v in diff.items() if is_empty(v["new"])]
-    await _touch_sources(session, row.id, present, source, removed)
+    await _write_sources(session, row.id, present, removed, source, opts)
     await history.record(
         session,
         ctx,
@@ -694,6 +742,7 @@ async def patch_asset(
         diff=diff,
         reason=opts.reason or data.get("reason"),
         source=source,
+        context=opts.context,
     )
     events.stage(
         session,
@@ -877,17 +926,8 @@ async def serialize_assets(
             await session.execute(select(Asset.id, Asset.name).where(Asset.id.in_(loc_ids)))
         ).all():
             locs[lid] = (lid, lname)
-    sources: dict[str, dict[str, Any]] = {}
-    for i in range(0, len(asset_ids), 500):
-        chunk = asset_ids[i : i + 500]
-        for s in (
-            await session.scalars(select(AttributeSource).where(AttributeSource.asset_id.in_(chunk)))
-        ).all():
-            sources.setdefault(s.asset_id, {})[s.field] = {
-                "source": s.source,
-                "observed_at": s.observed_at,
-                "locked": s.locked,
-            }
+    sources = await field_provenance(session, asset_ids)
+    stale = await stale_flags(session, asset_ids)
     out = []
     for r in rows:
         info = reg.types.get(r.type_key)
@@ -924,6 +964,7 @@ async def serialize_assets(
                 "attributes": attributes,
                 "redacted_fields": redacted,
                 "sources": sources.get(r.id, {}),
+                "stale": stale.get(r.id, False),
                 "tags": [{"id": t.id, "name": t.name, "colour": t.colour} for t in r.tags],
                 "created_at": r.created_at,
                 "updated_at": r.updated_at,
@@ -933,6 +974,69 @@ async def serialize_assets(
                 "deleted_at": r.deleted_at,
             }
         )
+    return out
+
+
+async def field_provenance(session: AsyncSession, asset_ids: Sequence[str]) -> dict[str, dict[str, Any]]:
+    """``FieldProvenance`` per asset and field key (contract "Asset provenance")."""
+    from assetra.core.models import ConnectorInstance
+
+    rows: list[AttributeSource] = []
+    for i in range(0, len(asset_ids), 500):
+        chunk = list(asset_ids[i : i + 500])
+        rows.extend(
+            (await session.scalars(select(AttributeSource).where(AttributeSource.asset_id.in_(chunk)))).all()
+        )
+    connector_ids = {r.source.split(":", 1)[1] for r in rows if r.source.startswith("connector:")}
+    lockers = {r.locked_by for r in rows if r.locked_by}
+    instances: dict[str, dict[str, str]] = {}
+    if connector_ids:
+        for cid, cname, ckind in (
+            await session.execute(
+                select(ConnectorInstance.id, ConnectorInstance.name, ConnectorInstance.kind).where(
+                    ConnectorInstance.id.in_(connector_ids)
+                )
+            )
+        ).all():
+            instances[cid] = {"id": cid, "name": cname, "kind": ckind}
+    people: dict[str, dict[str, Any]] = {}
+    if lockers:
+        for p in (await session.scalars(select(Principal).where(Principal.id.in_(lockers)))).all():
+            people[p.id] = {"id": p.id, "display_name": p.display_name, "email": p.email, "kind": p.kind}
+    out: dict[str, dict[str, Any]] = {}
+    for r in rows:
+        connector = instances.get(r.source.split(":", 1)[1]) if r.source.startswith("connector:") else None
+        out.setdefault(r.asset_id, {})[r.field] = {
+            "source": r.source,
+            "observed_at": r.observed_at,
+            "locked": r.locked,
+            "connector": connector,
+            "run_id": r.run_id,
+            "locked_by": people.get(r.locked_by) if r.locked_by else None,
+            "locked_at": r.locked_at,
+            "lock_reason": r.lock_reason,
+        }
+    return out
+
+
+async def stale_flags(session: AsyncSession, asset_ids: Sequence[str]) -> dict[str, bool]:
+    """``Asset.stale``: linked to connectors and every link is stale (one grouped query per chunk)."""
+    from sqlalchemy import case
+
+    from assetra.core.models import ConnectorLink
+
+    out: dict[str, bool] = {}
+    for i in range(0, len(asset_ids), 500):
+        chunk = list(asset_ids[i : i + 500])
+        fresh = func.sum(case((ConnectorLink.stale.is_(False), 1), else_=0))
+        for aid, total, fresh_count in (
+            await session.execute(
+                select(ConnectorLink.asset_id, func.count(), fresh)
+                .where(ConnectorLink.asset_id.in_(chunk))
+                .group_by(ConnectorLink.asset_id)
+            )
+        ).all():
+            out[aid] = bool(total) and not fresh_count
     return out
 
 
@@ -948,6 +1052,8 @@ def parse_fields(raw: str | None) -> list[str] | None:
 def sparse(item: dict[str, Any], fields: list[str]) -> dict[str, Any]:
     """Keep ``fields`` (``attr.<f>`` selects single attributes) plus id, type_key, version."""
     out = {k: item[k] for k in ALWAYS_FIELDS}
+    if "stale" in item:
+        out["stale"] = item["stale"]
     attrs: list[str] = []
     for f in fields:
         if f.startswith("attr."):

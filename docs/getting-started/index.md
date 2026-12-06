@@ -12,6 +12,8 @@ of the documentation builds on. Below the overview you find a suggested reading 
    choose modules and connect your identity provider.
 3. **[Concepts](concepts.md)**: the data model in one page, with a diagram.
 
+Optional, since 1.2: **[First connectors](connectors.md)** lets Assetra read TLS certificates and domains on its own.
+
 After that, continue with the [User guide](../user-guide/index.md) for daily work or with
 [Administration](../admin/index.md) to give your colleagues access.
 
@@ -26,7 +28,9 @@ After that, continue with the [User guide](../user-guide/index.md) for daily wor
     3. [Import and export](../user-guide/import-export.md): bring in existing spreadsheets.
     4. [Relations and impact](../user-guide/relations-and-impact.md): model what runs where.
     5. [Type designer](../user-guide/type-designer.md): add the fields your organisation needs.
-    6. [Search and filters](../user-guide/search-and-filters.md) and the
+    6. [First connectors](connectors.md), [Working with assets](../user-guide/assets.md#locking-fields) (locks and
+       stale assets) and the [Review queue](../user-guide/review-queue.md): data that keeps itself up to date.
+    7. [Search and filters](../user-guide/search-and-filters.md) and the
        [filter expression reference](../reference/filter-expressions.md).
 
 === "Security professional"
@@ -38,6 +42,7 @@ After that, continue with the [User guide](../user-guide/index.md) for daily wor
     3. [ISMS](../user-guide/isms.md): CIA ratings and how they are inherited.
     4. [History](../user-guide/history.md): who changed what.
     5. [Built-in asset types](../reference/asset-types.md): which fields are confidential and which dates exist.
+    6. [First connectors](connectors.md): certificate and domain expiry dates read from the source.
 
 === "CISO"
 
@@ -66,4 +71,6 @@ After that, continue with the [User guide](../user-guide/index.md) for daily wor
     2. [Authentication](../admin/authentication.md) and the OIDC guide for your identity provider.
     3. [Roles and permissions](../admin/roles-and-permissions.md) and [Users and service accounts](../admin/users.md).
     4. [Operations](../operations/index.md): reverse proxy, backup, upgrades.
-    5. [Hardening checklist](../security/hardening.md).
+    5. [Connectors](../admin/connectors.md) and [Jobs and events](../admin/jobs.md), starting with
+       [First connectors](connectors.md).
+    6. [Hardening checklist](../security/hardening.md).

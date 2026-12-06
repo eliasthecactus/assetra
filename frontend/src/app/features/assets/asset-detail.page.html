@@ -27,6 +27,15 @@
           @if (a.deleted_at) {
             <p-tag [value]="'assets.deletedTag' | t" severity="danger" />
           }
+          @if (a.stale) {
+            <p-tag
+              [value]="'assets.stale.badge' | t"
+              severity="warn"
+              icon="pi pi-clock"
+              [title]="staleSince() ? ('assets.stale.titleSince' | t: { at: i18n.dateTime(staleSince()) }) : ('assets.stale.title' | t)"
+              data-testid="asset-stale"
+            />
+          }
         </div>
       </div>
       <div class="actions">
@@ -89,6 +98,12 @@
         @if (showProtection()) {
           <p-tab value="protection" data-testid="tab-protection">{{ 'isms.tab' | t }}</p-tab>
         }
+        <p-tab value="sources" data-testid="tab-sources">
+          {{ 'assets.tabs.sources' | t }}
+          @if (sources()?.links?.length) {
+            ({{ sources()!.links.length }})
+          }
+        </p-tab>
       </p-tablist>
       <p-tabpanels>
         <p-tabpanel value="attributes">
@@ -96,6 +111,8 @@
             <section class="panel">
               <h2 class="panel-title">{{ 'assets.general' | t }}</h2>
               <dl class="kv">
+                <dt>{{ 'common.name' | t }}</dt>
+                <dd>{{ a.name }}<app-source-badge [source]="source('name')" />@if (canWrite()) {<app-field-lock field="name" [label]="'common.name' | t" [source]="source('name')" (lockChange)="openLock('name', i18n.t('common.name'), $event)" />}</dd>
                 <dt>{{ 'assets.col.type' | t }}</dt>
                 <dd>
                   <a *can="'types:read'; else plainType" [routerLink]="['/types']" [queryParams]="{ type: a.type_key }">{{
@@ -104,7 +121,7 @@
                   <ng-template #plainType>{{ a.type_name || catalog.typeName(a.type_key) }}</ng-template>
                 </dd>
                 <dt>{{ 'assets.col.status' | t }}</dt>
-                <dd>{{ i18n.status(a.status) }}<app-source-badge [source]="source('status')" /></dd>
+                <dd>{{ i18n.status(a.status) }}<app-source-badge [source]="source('status')" />@if (canWrite()) {<app-field-lock field="status" [label]="'assets.col.status' | t" [source]="source('status')" (lockChange)="openLock('status', i18n.t('assets.col.status'), $event)" />}</dd>
                 <dt>{{ 'assets.col.owner' | t }}</dt>
                 <dd>
                   @if (a.owner) {
@@ -115,10 +132,10 @@
                   } @else {
                     <span class="muted">–</span>
                   }
-                  <app-source-badge [source]="source('owner')" />
+                  <app-source-badge [source]="source('owner')" />@if (canWrite()) {<app-field-lock field="owner" [label]="'assets.col.owner' | t" [source]="source('owner')" (lockChange)="openLock('owner', i18n.t('assets.col.owner'), $event)" />}
                 </dd>
                 <dt>{{ 'assets.col.orgUnit' | t }}</dt>
-                <dd>{{ a.org_unit?.name ?? '–' }}<app-source-badge [source]="source('org_unit')" /></dd>
+                <dd>{{ a.org_unit?.name ?? '–' }}<app-source-badge [source]="source('org_unit')" />@if (canWrite()) {<app-field-lock field="org_unit" [label]="'assets.col.orgUnit' | t" [source]="source('org_unit')" (lockChange)="openLock('org_unit', i18n.t('assets.col.orgUnit'), $event)" />}</dd>
                 <dt>{{ 'assets.col.location' | t }}</dt>
                 <dd>
                   @if (a.location) {
@@ -126,10 +143,10 @@
                   } @else {
                     <span class="muted">–</span>
                   }
-                  <app-source-badge [source]="source('location')" />
+                  <app-source-badge [source]="source('location')" />@if (canWrite()) {<app-field-lock field="location" [label]="'assets.col.location' | t" [source]="source('location')" (lockChange)="openLock('location', i18n.t('assets.col.location'), $event)" />}
                 </dd>
                 <dt>{{ 'assets.col.criticality' | t }}</dt>
-                <dd>{{ a.criticality ? i18n.criticality(a.criticality) : '–' }}<app-source-badge [source]="source('criticality')" /></dd>
+                <dd>{{ a.criticality ? i18n.criticality(a.criticality) : '–' }}<app-source-badge [source]="source('criticality')" />@if (canWrite()) {<app-field-lock field="criticality" [label]="'assets.col.criticality' | t" [source]="source('criticality')" (lockChange)="openLock('criticality', i18n.t('assets.col.criticality'), $event)" />}</dd>
                 <dt>{{ 'assets.col.createdAt' | t }}</dt>
                 <dd>{{ i18n.dateTime(a.created_at) }}@if (a.created_by) { <span class="muted small">· {{ a.created_by }}</span> }</dd>
                 <dt>{{ 'assets.col.updatedAt' | t }}</dt>
@@ -155,6 +172,9 @@
                     <dd [attr.data-field]="f.name">
                       <app-field-value [field]="f" [value]="a.attributes[f.name]" [redacted]="isRedacted(f.name)" />
                       <app-source-badge [source]="source(f.name)" />
+                      @if (canWrite()) {
+                        <app-field-lock [field]="f.name" [label]="label(f)" [source]="source(f.name)" (lockChange)="openLock(f.name, label(f), $event)" />
+                      }
                     </dd>
                   }
                 </dl>
@@ -199,8 +219,44 @@
             }
           </p-tabpanel>
         }
+        <p-tabpanel value="sources">
+          @if (activeTab() === 'sources') {
+            <app-sources-panel [sources]="sources()" [deleted]="!!a.deleted_at" (refresh)="refreshFrom($event)" />
+          }
+        </p-tabpanel>
       </p-tabpanels>
     </p-tabs>
+
+    <p-dialog
+      [visible]="!!lockDraft()"
+      (visibleChange)="!$event && lockDraft.set(null)"
+      [modal]="true"
+      [header]="(lockDraft()?.lock ? 'assets.locks.lockTitle' : 'assets.locks.unlockTitle') | t: { field: lockDraft()?.label ?? '' }"
+      [style]="{ width: 'min(28rem, 95vw)' }"
+    >
+      @if (lockDraft(); as d) {
+        <form class="stack" (ngSubmit)="applyLock()" data-testid="lock-dialog">
+          <p class="small">{{ (d.lock ? 'assets.locks.lockHelp' : 'assets.locks.unlockHelp') | t }}</p>
+          @if (source(d.field); as src) {
+            @if (src.locked && src.lock_reason) {
+              <p class="small muted">{{ 'assets.provenance.lockReason' | t: { reason: src.lock_reason } }}</p>
+            }
+          }
+          <div class="field">
+            <label for="lock-reason">{{ 'common.reason' | t }}</label>
+            <input pInputText id="lock-reason" name="reason" [(ngModel)]="d.reason" maxlength="4000" [fluid]="true" />
+            <span class="help">{{ 'common.reasonHint' | t }}</span>
+          </div>
+          @if (lockError()) {
+            <p-message severity="error">{{ lockError() }}</p-message>
+          }
+          <div class="form-actions">
+            <p-button type="button" [label]="'common.cancel' | t" severity="secondary" [text]="true" (onClick)="lockDraft.set(null)" />
+            <p-button type="submit" [label]="(d.lock ? 'assets.locks.lock' : 'assets.locks.unlock') | t" [icon]="d.lock ? 'pi pi-lock' : 'pi pi-lock-open'" [loading]="lockBusy()" data-testid="lock-confirm" />
+          </div>
+        </form>
+      }
+    </p-dialog>
 
     <p-dialog
       [visible]="deleteOpen()"

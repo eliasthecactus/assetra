@@ -40,6 +40,12 @@ CORE_PERMISSIONS: dict[str, str] = {
     "admin.users:manage": "Manage users, service accounts and role assignments",
     "admin.roles:manage": "Manage roles",
     "admin.modules:manage": "Enable and disable modules",
+    "admin.jobs:read": "Read job definitions, schedules, runs, runners and event deliveries",
+    "admin.jobs:manage": "Trigger, retry and cancel jobs, change schedules, retry event deliveries",
+    "connectors:read": "Read connector kinds, instances, runs, links and proposals",
+    "connectors:manage": "Create, change, test and delete connector instances",
+    "connectors:run": "Start, dry-run and cancel connector runs",
+    "connectors:review": "Accept or reject connector proposals in the review queue",
 }
 
 ADMIN_WILDCARD = "*"
@@ -78,6 +84,9 @@ BUILTIN_ROLES: tuple[BuiltinRole, ...] = (
             "org:write",
             "isms:read",
             "tokens:manage",
+            "connectors:read",
+            "connectors:run",
+            "connectors:review",
         ),
     ),
     BuiltinRole(
@@ -93,6 +102,7 @@ BUILTIN_ROLES: tuple[BuiltinRole, ...] = (
             "isms:read",
             "isms:write",
             "tokens:manage",
+            "connectors:read",
         ),
     ),
     BuiltinRole(
@@ -109,6 +119,7 @@ BUILTIN_ROLES: tuple[BuiltinRole, ...] = (
             "isms:write",
             "isms:approve",
             "tokens:manage",
+            "connectors:read",
         ),
     ),
     BuiltinRole(
@@ -125,6 +136,8 @@ BUILTIN_ROLES: tuple[BuiltinRole, ...] = (
             "audit:export",
             "isms:read",
             "tokens:manage",
+            "connectors:read",
+            "admin.jobs:read",
         ),
     ),
     BuiltinRole("administrator", "Administrator", "Everything", (ADMIN_WILDCARD,)),

@@ -17,6 +17,7 @@ export function configStatus(overrides: Partial<ConfigStatus> = {}): ConfigStatu
       tags: ['pci'],
       types: ['printer'],
       relation_types: ['backs_up'],
+      connectors: ['tls-internal'],
     },
     ...overrides,
   };
@@ -28,5 +29,5 @@ export const DISABLED_CONFIG: ConfigStatus = {
   sha256: null,
   applied_at: null,
   error: null,
-  managed: { settings: [], modules: [], auth_sources: [], roles: [], org_units: [], tags: [], types: [], relation_types: [] },
+  managed: { settings: [], modules: [], auth_sources: [], roles: [], org_units: [], tags: [], types: [], relation_types: [], connectors: [] },
 };

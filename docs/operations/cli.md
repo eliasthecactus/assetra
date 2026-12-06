@@ -55,8 +55,12 @@ Conventions:
 | [`restore`](#restore) | Restore a backup archive |
 | [`rotate-key`](#rotate-key) | Re-encrypt stored secrets with a new secret key |
 | [`openapi`](#openapi) | Write the OpenAPI document |
+| [`worker`](#worker) | Run a job runner process (since 1.2, PostgreSQL) |
+| [`jobs`](#jobs) | List jobs and runs, trigger, retry or cancel a run (since 1.2) |
+| [`events`](#events) | List durable event deliveries, retry a dead one (since 1.2) |
+| [`connectors`](#connectors) | List, test and run connector instances (since 1.2) |
 
-Global options: `-h`, `--help` (also per command) and `--version` (prints `assetra 1.1.0`).
+Global options: `-h`, `--help` (also per command) and `--version` (prints `assetra 1.2.0`).
 
 ## serve
 
@@ -182,6 +186,7 @@ assetra modules disable MODULE_ID
 ```text
 assets_apps   enabled   1.0.0     Applications  requires core>=1.0
 assets_cloud  disabled  1.0.0     Cloud resources  requires core>=1.0
+conn_tls      enabled   1.0.0     TLS certificate connector  requires core>=1.2, assets_web>=1.1
 isms          enabled   1.0.1     ISMS  requires core>=1.0
 ```
 
@@ -376,3 +381,54 @@ assetra openapi --out OUT
 
 Used by `npm run api:generate` in the frontend and by the CI contract check (see
 [Contributing](../development/contributing.md#api-changes-are-contract-first)).
+
+## worker
+
+Since 1.2. Runs the job runner (schedules, connector runs, durable event delivery) without the web server.
+
+```bash
+assetra worker [--concurrency N]
+```
+
+Needs PostgreSQL (refused on SQLite, where the server's in-process runner is the only one). Typical use: set
+`ASSETRA_JOBS_ENABLED=false` on the web containers and run one or more worker containers with the same image and
+environment. `SIGTERM` stops claiming, waits `ASSETRA_JOBS_SHUTDOWN_GRACE_SECONDS` for running jobs and hands the
+rest back to the queue.
+
+## jobs
+
+Since 1.2.
+
+```bash
+assetra jobs list                                  # jobs, schedules, last run
+assetra jobs runs [--job core.retention] [--status failed] [--limit 50]
+assetra jobs run <job id> [--payload '{"key": "value"}'] [--inline]
+assetra jobs retry <run id>
+assetra jobs cancel <run id>
+```
+
+`--inline` executes the queued run in the CLI process and prints its result (useful without a runner). Connector
+runs are started with `assetra connectors run`, not `jobs run`.
+
+## events
+
+Since 1.2.
+
+```bash
+assetra events deliveries [--status dead] [--limit 50]
+assetra events retry <delivery id>
+```
+
+## connectors
+
+Since 1.2.
+
+```bash
+assetra connectors list
+assetra connectors test <instance id>
+assetra connectors run <instance id> [--dry-run] [--inline] [--asset <asset id> ...]
+```
+
+`run` queues a run (exit code 1 if one is already active); with `--inline` it executes the run in the CLI process
+and prints the status and counts (exit code 1 if the run failed). `--asset` starts a partial run for kinds that
+support it (`dns`). See [Connectors](../admin/connectors.md).

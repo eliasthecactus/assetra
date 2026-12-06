@@ -1,7 +1,7 @@
 # Permissions
 
-This is the complete list of permissions in Assetra 1.0: the 20 core permissions and the three permissions of the
-ISMS module, with their description as returned by `GET /api/v1/meta/permissions` and the built-in roles that hold
+This is the complete list of permissions in Assetra 1.2: the 26 core permissions (six of them new in 1.2 for
+connectors and jobs) and the three permissions of the ISMS module, with their description as returned by `GET /api/v1/meta/permissions` and the built-in roles that hold
 them. Module permissions are only part of the catalog while their module is enabled. For how roles, wildcards and
 scopes work, see [Roles and permissions](../admin/roles-and-permissions.md).
 
@@ -32,6 +32,12 @@ Legend: **V** Viewer, **C** Contributor, **AM** Asset manager, **SO** Security o
 | `admin.users:manage` | Manage users, service accounts and role assignments | | | | | | | ✓ |
 | `admin.roles:manage` | Manage roles | | | | | | | ✓ |
 | `admin.modules:manage` | Enable and disable modules | | | | | | | ✓ |
+| `admin.jobs:read` | Read job definitions, schedules, runs, runners and event deliveries (since 1.2) | | | | | | ✓ | ✓ |
+| `admin.jobs:manage` | Trigger, retry and cancel jobs, change schedules, retry event deliveries (since 1.2) | | | | | | | ✓ |
+| `connectors:read` | Read connector kinds, instances, runs, links and proposals (since 1.2) | | | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `connectors:manage` | Create, change, test and delete connector instances (since 1.2) | | | | | | | ✓ |
+| `connectors:run` | Start, dry-run and cancel connector runs (since 1.2) | | | ✓ | | | | ✓ |
+| `connectors:review` | Accept or reject connector proposals in the review queue (since 1.2) | | | ✓ | | | | ✓ |
 
 ## Module permissions
 
@@ -49,7 +55,7 @@ and relation types but no permissions. See [Modules](../admin/modules.md).
 | Permission | API endpoints and UI |
 |---|---|
 | `assets:read` | `GET /assets`, `/assets/{id}`, relations, impact, `/search`, `/views`, `/principals`, `/org-units`, `/tags`; the asset list and detail pages. Rows are limited by role scopes. |
-| `assets:write` | `POST /assets`, `PATCH /assets/{id}`, `POST /assets/{id}/relations`, `DELETE /relations/{id}`. Unknown tag names on assets are created automatically. |
+| `assets:write` | `POST /assets`, `PATCH /assets/{id}`, `POST /assets/{id}/relations`, `DELETE /relations/{id}`, since 1.2 `POST /assets/{id}/locks` (lock and unlock fields against connectors). Unknown tag names on assets are created automatically. |
 | `assets:delete` | `DELETE /assets/{id}` (soft delete), `POST /assets/{id}/restore`. |
 | `assets:purge` | `DELETE /assets/{id}?purge=true` on a soft-deleted asset; also needs a recent re-authentication. |
 | `assets:import` | `POST /import` (dry run and apply); the **Import** page. |
@@ -68,6 +74,12 @@ and relation types but no permissions. See [Modules](../admin/modules.md).
 | `admin.users:manage` | `/admin/users`, role assignments, MFA reset, `/admin/service-accounts`; **Users** and **Service accounts** pages. |
 | `admin.roles:manage` | `/admin/roles`; **Roles** page. |
 | `admin.modules:manage` | `/admin/modules`; **Modules** page; module selection in the setup wizard. |
+| `admin.jobs:read` | `GET /admin/jobs...` (definitions, schedules, runs, runners, event deliveries); the **Jobs** page. See [Jobs and events](../admin/jobs.md). |
+| `admin.jobs:manage` | Trigger, retry and cancel job runs, change and reset schedules, retry dead event deliveries. |
+| `connectors:read` | `GET /connector-kinds`, `/connectors`, runs, run items and logs, links, `/connector-proposals`; the **Connectors** and **Review queue** pages. See [Connectors](../admin/connectors.md). |
+| `connectors:manage` | Create, change, test and delete connector instances. Creating and deleting, and changing configuration, secrets or match rules, need a recent re-authentication. Lets Assetra connect to the hosts in the configuration: grant it to administrators only. |
+| `connectors:run` | `POST /connectors/{id}/run` (real and dry runs, also **Refresh from this connector** on an asset), `POST /connector-runs/{id}/cancel`. |
+| `connectors:review` | Accept and reject proposals in the review queue; accepting also needs `assets:write` within scope for the resulting asset. See [Review queue](../user-guide/review-queue.md). |
 | `isms:read` | `GET /isms/scale`, `/isms/assets/{id}/protection`, `/isms/overview`, `/isms/unclassified-primary`, `/isms/change-requests`, `/isms/change-requests/{id}`; **ISMS** and **ISMS approvals** menus and **Protection** tab. |
 | `isms:write` | `PUT /isms/assets/{id}/protection` (lowering a crown jewel creates a change request instead of applying it), `POST /isms/change-requests/{id}/withdraw` (own requests only). |
 | `isms:approve` | `POST /isms/change-requests/{id}/approve` and `/reject` for requests of other people, users only (service accounts cannot decide): the four-eyes approval of changes that lower any value of a crown jewel (effective protection contains 4). |

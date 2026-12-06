@@ -12,10 +12,23 @@ from assetra.api.schemas.common import PrincipalRef, Ref, TagRef, UtcDatetime
 Criticality = Literal["low", "medium", "high", "very_high"]
 
 
+class ConnectorRefShort(BaseModel):
+    id: str
+    name: str
+    kind: str
+
+
 class SourceInfo(BaseModel):
+    """``FieldProvenance`` of the contract."""
+
     source: str
     observed_at: UtcDatetime
     locked: bool
+    connector: ConnectorRefShort | None = None
+    run_id: str | None = None
+    locked_by: PrincipalRef | None = None
+    locked_at: UtcDatetime | None = None
+    lock_reason: str | None = None
 
 
 class Asset(BaseModel):
@@ -31,6 +44,7 @@ class Asset(BaseModel):
     attributes: dict[str, Any]
     redacted_fields: list[str]
     sources: dict[str, SourceInfo]
+    stale: bool = False
     tags: list[TagRef]
     created_at: UtcDatetime
     updated_at: UtcDatetime
@@ -91,6 +105,8 @@ class RelationView(BaseModel):
     valid_from: UtcDatetime | None
     valid_to: UtcDatetime | None
     created_at: UtcDatetime
+    origin: Literal["manual", "connector"] = "manual"
+    reported_by: list[Ref] = Field(default_factory=list)
 
 
 class RelationViewList(BaseModel):

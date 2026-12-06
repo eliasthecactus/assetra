@@ -1,6 +1,7 @@
-import { Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
+import { Component, computed, DestroyRef, effect, inject, input, signal, untracked } from '@angular/core';
 import { FormControl, FormGroup, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
 import { CanDeactivateFn, Router, RouterLink } from '@angular/router';
+import { merge, Subscription } from 'rxjs';
 import { ConfirmationService, MessageService } from 'primeng/api';
 import { AutoCompleteCompleteEvent, AutoCompleteModule } from 'primeng/autocomplete';
 import { ButtonModule } from 'primeng/button';
@@ -20,11 +21,31 @@ import {
   mapServerErrors,
   patchAttributes,
 } from '../../schema-ui/attributes-form';
+import { ConnectorHintComponent } from '../../schema-ui/connector-hint.component';
 import { DynamicFormComponent } from '../../schema-ui/dynamic-form.component';
 import { FieldInputComponent } from '../../schema-ui/field-input.component';
+import { connectorIdOf } from './source-badge.component';
 
 const OWNER_FIELD: FieldDef = { type: 'principal_ref' };
 const LOCATION_FIELD: FieldDef = { type: 'asset_ref', ref_type: 'location' };
+/** Core form controls that connectors can write; their names are also the lock keys. */
+/** Core fields the server can lock (CORE_KEYS in the backend); tags cannot be locked. */
+const CORE_LOCK_KEYS = ['name', 'status', 'owner_id', 'org_unit_id', 'location_id', 'criticality'] as const;
+type CoreLockKey = (typeof CORE_LOCK_KEYS)[number];
+
+/** Comparable form of a form value: empty strings are null, strings trimmed, tags sorted. */
+function comparable(value: unknown, sort = false): string {
+  let v = typeof value === 'string' ? value.trim() || null : value;
+  if (sort && Array.isArray(v)) v = [...(v as unknown[])].sort();
+  return JSON.stringify(v ?? null);
+}
+
+/** Keys whose current value differs from the value the form was built with. */
+function changedKeys(current: Record<string, unknown>, initial: Record<string, unknown>, keys: readonly string[]): Set<string> {
+  return new Set(keys.filter((k) => comparable(current[k], k === 'tags') !== comparable(initial[k], k === 'tags')));
+}
+/** Provenance keys of reference fields without the `_id` suffix. */
+const CORE_ALIASES: Record<string, string> = { owner: 'owner_id', org_unit: 'org_unit_id', location: 'location_id' };
 
 interface CoreForm {
   name: FormControl<string>;
@@ -66,6 +87,7 @@ export const unsavedChangesGuard: CanDeactivateFn<AssetFormPage> = (component) =
     MessageModule,
     SelectModule,
     TranslatePipe,
+    ConnectorHintComponent,
     DynamicFormComponent,
     FieldInputComponent,
   ],
@@ -99,14 +121,61 @@ export class AssetFormPage {
   protected readonly tagSuggestions = signal<string[]>([]);
   protected readonly form = signal<FormGroup<CoreForm>>(coreForm(null, undefined));
   protected readonly attrs = signal<AttributesForm>(buildAttributesForm([]));
+  /** Core lock keys and attribute names the user ticked "lock after save" for. */
+  protected readonly lockCore = signal<string[]>([]);
+  protected readonly lockAttrs = signal<string[]>([]);
   protected pickedType: string | null = null;
   private saved = false;
+  /** Bumped on every value change of either form, so the change detection below is reactive. */
+  private readonly formRevision = signal(0);
+  private readonly initialValues = signal<{ core: Record<string, unknown>; attrs: Record<string, unknown> }>({ core: {}, attrs: {} });
+  private formSub?: Subscription;
 
   protected readonly isEdit = computed(() => !!this.id());
   protected readonly typeKey = computed(() => this.asset()?.type_key ?? this.type() ?? null);
   protected readonly assetType = computed(() => this.catalog.type(this.typeKey()));
   protected readonly fields = computed(() => this.assetType()?.effective_fields ?? []);
   protected readonly redacted = computed(() => this.asset()?.redacted_fields ?? []);
+  /**
+   * Connector name by lock key for fields whose current value a connector wrote and that are not locked (edit only):
+   * the next run overwrites a manual change unless the field gets locked.
+   */
+  protected readonly connectorHolds = computed<Record<string, string>>(() => {
+    const sources = this.asset()?.sources ?? {};
+    const holds: Record<string, string> = {};
+    for (const [key, src] of Object.entries(sources)) {
+      const connectorId = connectorIdOf(src?.source);
+      if (!connectorId || src.locked) continue;
+      const lockKey = key in CORE_ALIASES ? CORE_ALIASES[key] : key;
+      holds[lockKey] = src.connector?.name || connectorId;
+    }
+    return holds;
+  });
+  /** Core lock keys and attribute names whose value the user changed compared with the loaded asset. */
+  private readonly changed = computed(() => {
+    this.formRevision();
+    const initial = this.initialValues();
+    const attrs = this.attrs();
+    return {
+      core: changedKeys(this.form().getRawValue(), initial.core, CORE_LOCK_KEYS),
+      attrs: changedKeys(attrs.getRawValue(), initial.attrs, Object.keys(attrs.controls)),
+    };
+  });
+  /** Connector hints shown: only for connector-held fields the user changed. */
+  protected readonly coreHolds = computed<Record<string, string>>(() => {
+    const holds = this.connectorHolds();
+    const changed = this.changed().core;
+    return Object.fromEntries(CORE_LOCK_KEYS.filter((k) => k in holds && changed.has(k)).map((k) => [k, holds[k]]));
+  });
+  protected readonly attrHolds = computed<Record<string, string>>(() => {
+    const holds = this.connectorHolds();
+    const changed = this.changed().attrs;
+    return Object.fromEntries(
+      this.fields()
+        .filter((f) => f.name in holds && changed.has(f.name))
+        .map((f) => [f.name, holds[f.name]]),
+    );
+  });
   protected readonly typeChoices = computed(() =>
     this.catalog
       .concreteTypes()
@@ -151,12 +220,31 @@ export class AssetFormPage {
       const redacted = this.redacted();
       untracked(() => {
         if (this.isEdit() && !asset) return;
-        this.form.set(coreForm(asset, type));
-        this.attrs.set(buildAttributesForm(fields, asset?.attributes ?? {}, { useDefaults: !asset, redacted }));
+        const form = coreForm(asset, type);
+        const attrs = buildAttributesForm(fields, asset?.attributes ?? {}, { useDefaults: !asset, redacted });
+        this.form.set(form);
+        this.attrs.set(attrs);
+        this.initialValues.set({ core: form.getRawValue(), attrs: attrs.getRawValue() });
+        this.formSub?.unsubscribe();
+        this.formSub = merge(form.valueChanges, attrs.valueChanges).subscribe(() => this.formRevision.update((n) => n + 1));
         this.submitted.set(false);
+        this.lockCore.set([]);
+        this.lockAttrs.set([]);
         this.clearErrors();
       });
     });
+
+    // A field changed back to its loaded value loses its hint and its "lock after save" tick.
+    effect(() => {
+      const core = this.coreHolds();
+      const attrs = this.attrHolds();
+      untracked(() => {
+        if (this.lockCore().some((k) => !(k in core))) this.lockCore.update((keys) => keys.filter((k) => k in core));
+        if (this.lockAttrs().some((k) => !(k in attrs))) this.lockAttrs.update((keys) => keys.filter((k) => k in attrs));
+      });
+    });
+
+    inject(DestroyRef).onDestroy(() => this.formSub?.unsubscribe());
   }
 
   private async load(id: string): Promise<void> {
@@ -190,6 +278,24 @@ export class AssetFormPage {
     this.generalErrors.set([]);
   }
 
+  /** Connector name for the hint below a changed core field, null when no connector holds its value. */
+  protected coreHold(key: CoreLockKey): string | null {
+    return this.coreHolds()[key] ?? null;
+  }
+
+  protected setLockCore(key: CoreLockKey, lock: boolean): void {
+    const rest = this.lockCore().filter((k) => k !== key);
+    this.lockCore.set(lock ? [...rest, key] : rest);
+  }
+
+  /** Ticked lock keys whose hint is still shown (changed and held by a connector). */
+  private locksToApply(): string[] {
+    const holds = this.coreHolds();
+    const core = this.lockCore().filter((k) => k in holds);
+    const attrs = this.lockAttrs().filter((k) => k in this.attrHolds());
+    return [...new Set([...core, ...attrs])];
+  }
+
   protected coreError(name: keyof CoreForm): string | null {
     const server = this.coreErrors()[name] ?? this.coreErrors()[name.replace(/_id$/, '')];
     if (server) return server;
@@ -220,12 +326,15 @@ export class AssetFormPage {
       let result: Asset;
       if (asset) {
         const patch = this.patchBody(asset, v, attrs);
+        const locks = this.locksToApply();
         if (!Object.keys(patch).filter((k) => k !== 'reason').length) {
+          if (locks.length) await this.applyLocks(asset, locks, v.reason);
           this.saved = true;
           await this.router.navigate(['/assets', asset.id]);
           return;
         }
         result = await this.assetsApi.update(asset.id, asset.version, patch, { silent: true });
+        if (locks.length) await this.applyLocks(result, locks, v.reason);
       } else {
         const body: AssetCreate = {
           type_key: type.key,
@@ -252,6 +361,21 @@ export class AssetFormPage {
       await this.handleError(err);
     } finally {
       this.busy.set(false);
+    }
+  }
+
+  /** Locks the ticked fields after the save; a failure keeps the saved change and only warns. */
+  private async applyLocks(asset: Asset, lock: string[], reason: string): Promise<void> {
+    try {
+      await this.assetsApi.locks(asset.id, { lock, reason: reason.trim() || null }, { silent: true });
+    } catch (err) {
+      const p = problemOf(err);
+      this.toast.add({
+        severity: 'warn',
+        summary: this.i18n.t('assets.form.lockAfterSaveFailed'),
+        detail: problemMessage(p) || p?.title || this.i18n.t('errors.generic'),
+        life: 8000,
+      });
     }
   }
 

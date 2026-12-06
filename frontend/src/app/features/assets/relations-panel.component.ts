@@ -90,6 +90,11 @@ interface TargetOption {
             <td>
               <i [class]="r.direction === 'out' ? 'pi pi-arrow-right' : 'pi pi-arrow-left'" aria-hidden="true"></i>
               {{ r.label }}
+              @if (r.origin === 'connector') {
+                <span class="source-badge connector-origin" [title]="reportedBy(r)" data-testid="relation-origin">
+                  <i class="pi pi-sync" aria-hidden="true"></i> {{ 'assets.relations.fromConnector' | t }}
+                </span>
+              }
             </td>
             <td><a [routerLink]="['/assets', r.other.id]">{{ r.other.name }}</a></td>
             <td>{{ catalog.typeName(r.other.type_key) }}</td>
@@ -340,10 +345,19 @@ export class RelationsPanelComponent {
     }
   }
 
+  protected reportedBy(r: RelationView): string {
+    const names = (r.reported_by ?? []).map((c) => c.name).join(', ');
+    return names ? this.i18n.t('assets.relations.reportedBy', { names }) : this.i18n.t('assets.relations.fromConnector');
+  }
+
   protected remove(r: RelationView): void {
     this.confirm.confirm({
       header: this.i18n.t('common.confirmTitle'),
-      message: this.i18n.t('assets.relations.removeConfirm', { label: r.label, name: r.other.name }),
+      message:
+        this.i18n.t('assets.relations.removeConfirm', { label: r.label, name: r.other.name }) +
+        (r.origin === 'connector' && r.reported_by?.length
+          ? ` ${this.i18n.t('assets.relations.recreatedWarning', { names: r.reported_by.map((c) => c.name).join(', ') })}`
+          : ''),
       icon: 'pi pi-exclamation-triangle',
       acceptButtonProps: { severity: 'danger', label: this.i18n.t('common.remove') },
       rejectButtonProps: { severity: 'secondary', text: true, label: this.i18n.t('common.cancel') },

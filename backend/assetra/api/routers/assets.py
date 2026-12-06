@@ -64,8 +64,9 @@ async def _one(db: Any, ctx: AuthContext, row: Any) -> dict[str, Any]:
     response_model=Page[Asset],
     operation_id="assets_list",
     description="Filter by `type` (incl. subtypes), `status`, `owner` (`me` or id), `org_unit`, `location`, "
-    "`tag`, `criticality` (comma-separated values are alternatives), any `attr.<field>=value`, free text `q` "
-    "and a filter expression `filter`. Rows are limited to the caller's role scopes.",
+    "`tag`, `criticality` (comma-separated values are alternatives), `stale` (true/false) and "
+    "`connector` (instance id), any `attr.<field>=value`, free text `q` and a filter expression `filter`. "
+    "Rows are limited to the caller's role scopes.",
 )
 async def assets_list(
     request: Request,
@@ -78,6 +79,8 @@ async def assets_list(
     location: str | None = None,
     tag: str | None = None,
     criticality: str | None = None,
+    stale: Literal["true", "false"] | None = None,
+    connector: str | None = None,
     q: str | None = None,
     filter: str | None = None,
     include_deleted: bool = False,
@@ -95,6 +98,8 @@ async def assets_list(
         location=location,
         tag=tag,
         criticality=criticality,
+        stale=stale,
+        connector=connector,
         q=q,
         filter=filter,
         include_deleted=include_deleted,

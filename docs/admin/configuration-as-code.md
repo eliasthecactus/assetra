@@ -283,6 +283,29 @@ A list of OpenID Connect sources, identified by `id`. The keys are those of the 
 such as `Finance/Accounting` (an org unit ID also works), so the same file works on every instance. `locations` are
 IDs of location assets and therefore specific to one instance.
 
+### `connectors`
+
+Since 1.2. A list of connector instances, identified by `id`, with the fields of the connector form
+([Connectors](connectors.md)): `id`, `kind` and `name` (required on create), `description`, `enabled`, `mode`,
+`schedule`, `timezone`, `stale_after_runs`, `stale_guard_percent`, `timeout_seconds`, `match_rules`, `config` and
+`secrets`. `kind` cannot change. `config` replaces the stored configuration as a whole. Secrets use interpolation
+(`token: ${CONNECTOR_LAB_TOKEN}` or `${file:/run/secrets/lab_token}`), are stored encrypted and never logged;
+`assetra config export` writes `${CONNECTOR_<ID>_<SECRET>}` placeholders. Instances that are not in the file stay
+untouched.
+
+```yaml
+connectors:
+  - id: public-tls
+    kind: tls
+    name: Public TLS endpoints
+    schedule: "0 */6 * * *"
+    timezone: Europe/Zurich
+    config:
+      endpoints:
+        - { host: www.example.ch, port: 443 }
+        - { host: mail.example.ch, port: 465 }
+```
+
 ## How the file is applied
 
 ```mermaid

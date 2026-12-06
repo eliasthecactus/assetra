@@ -74,6 +74,15 @@
             @if (coreError('name'); as e) {
               <span class="error-text" id="asset-name-error" role="alert">{{ e }}</span>
             }
+            @if (coreHold('name'); as connector) {
+              <app-connector-hint
+                field="name"
+                [connector]="connector"
+                hintId="asset-name-connector"
+                [lock]="lockCore().includes('name')"
+                (lockChange)="setLockCore('name', $event)"
+              />
+            }
           </div>
           <div class="field">
             <label for="asset-status">{{ 'assets.col.status' | t }}</label>
@@ -91,12 +100,30 @@
             @if (coreError('status'); as e) {
               <span class="error-text" role="alert">{{ e }}</span>
             }
+            @if (coreHold('status'); as connector) {
+              <app-connector-hint
+                field="status"
+                [connector]="connector"
+                hintId="asset-status-connector"
+                [lock]="lockCore().includes('status')"
+                (lockChange)="setLockCore('status', $event)"
+              />
+            }
           </div>
           <div class="field">
             <label for="asset-owner">{{ 'assets.col.owner' | t }}</label>
             <app-field-input formControlName="owner_id" [field]="ownerField" inputId="asset-owner" [invalid]="!!coreError('owner_id')" />
             @if (coreError('owner_id'); as e) {
               <span class="error-text" role="alert">{{ e }}</span>
+            }
+            @if (coreHold('owner_id'); as connector) {
+              <app-connector-hint
+                field="owner_id"
+                [connector]="connector"
+                hintId="asset-owner-connector"
+                [lock]="lockCore().includes('owner_id')"
+                (lockChange)="setLockCore('owner_id', $event)"
+              />
             }
           </div>
           <div class="field">
@@ -117,6 +144,15 @@
             @if (coreError('org_unit_id'); as e) {
               <span class="error-text" role="alert">{{ e }}</span>
             }
+            @if (coreHold('org_unit_id'); as connector) {
+              <app-connector-hint
+                field="org_unit_id"
+                [connector]="connector"
+                hintId="asset-org-connector"
+                [lock]="lockCore().includes('org_unit_id')"
+                (lockChange)="setLockCore('org_unit_id', $event)"
+              />
+            }
           </div>
           <div class="field">
             <label for="asset-location">{{ 'assets.col.location' | t }}</label>
@@ -128,6 +164,15 @@
             />
             @if (coreError('location_id'); as e) {
               <span class="error-text" role="alert">{{ e }}</span>
+            }
+            @if (coreHold('location_id'); as connector) {
+              <app-connector-hint
+                field="location_id"
+                [connector]="connector"
+                hintId="asset-location-connector"
+                [lock]="lockCore().includes('location_id')"
+                (lockChange)="setLockCore('location_id', $event)"
+              />
             }
           </div>
           <div class="field">
@@ -144,6 +189,15 @@
               appendTo="body"
               [fluid]="true"
             />
+            @if (coreHold('criticality'); as connector) {
+              <app-connector-hint
+                field="criticality"
+                [connector]="connector"
+                hintId="asset-criticality-connector"
+                [lock]="lockCore().includes('criticality')"
+                (lockChange)="setLockCore('criticality', $event)"
+              />
+            }
           </div>
           <div class="field wide">
             <label for="asset-tags">{{ 'assets.col.tags' | t }}</label>
@@ -171,6 +225,8 @@
         [serverErrors]="attrErrors()"
         [submitted]="submitted()"
         [redacted]="redacted()"
+        [connectorHints]="attrHolds()"
+        [(lockAfterSave)]="lockAttrs"
       />
 
       <fieldset class="group" [formGroup]="form()">

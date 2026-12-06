@@ -92,13 +92,50 @@ The field dialog contains:
 | **List of values** | The field holds a list of values of the chosen type (for example several CIDR prefixes). Not for Yes/No, multi-line text and multiple choice. |
 | **Exclude from AI** | Stored for future AI features; no effect in 1.0. The dialog says so next to the option. |
 | **Sensitivity** | Public, Internal (default) or Confidential. Confidential values are redacted for users without `assets.confidential:read`, excluded from search, and cannot be filtered on by them. Public and Internal behave the same in 1.0. |
-| **Source of truth** | "Connector whose value wins, e.g. connector:intune." Stored for future connectors; no effect in 1.0, as the help text says. |
+| **Source of truth** | Which connectors may write the field (since 1.2): **Default**, **Manual only**, a connector kind or one connector instance. See [Source of truth](#source-of-truth) below. |
 | **Allowed values** | Choice and multiple choice only; one value per line, no duplicates. |
 | **Validation pattern (regex)** | Text-like types: the whole value must match, e.g. `[A-Z]{2}-\d{4}`. |
 | **Referenced type** | Asset reference only: allowed target type, subtypes included; **Any type** allows all. |
 | **Minimum**, **Maximum** | Whole and decimal numbers only; the dialog does not offer them for other types, money included. |
 | **Notify days before the date** | Date and date-and-time only, 0 to 3'650. Stored for future notifications; no effect in 1.0, as the help text says. |
 | **Default value** | Pre-filled on new assets; must itself be a valid value. |
+
+### Source of truth
+
+Since 1.2, **Source of truth** decides which [connectors](../admin/connectors.md) may write a field. The select
+offers:
+
+| Choice | Stored value | Which connector may write | Manual values |
+| --- | --- | --- | --- |
+| **Default (connectors write, current holder keeps)** | not set | Any connector. If another connector currently holds the value, is enabled and still reports the asset, it keeps the value (the run counts a conflicting field) | Overwritten unless the field is locked |
+| **Manual only** | `manual` | None; connectors may still use the field to match objects to assets | Never touched |
+| **Kind: {name} ({key})**, e.g. **Kind: TLS certificates (tls)** | `kind:<kind>` | Only instances of that connector kind | Overwritten unless the field is locked |
+| **Instance: {name} ({id})** | `connector:<instance id>` | Only that connector instance | Overwritten unless the field is locked |
+
+The help text under the select explains the chosen value and adds "A locked field is never written by a connector."
+A [lock](assets.md#locking-fields) on the field of one asset always wins over the source of truth.
+
+More rules:
+
+- A connector clears a value (the source reports it as empty) only if it wrote the current value itself; with
+  `kind:<kind>`, any instance of that kind may clear a value another instance of the kind wrote.
+- The option applies to attributes. Core properties (name, status, owner and so on) have no source of truth; protect
+  them on a single asset with a lock. Connectors write the name only when they create an asset.
+- The select lists the connector kinds (also those of disabled modules) and the configured instances you can read
+  (`connectors:read`); without that permission it offers only **Default** and **Manual only**.
+- Assetra checks the syntax when you save the type (`manual`, `kind:` or `connector:` followed by a lower-case key).
+  It does not check that the kind or instance exists: the dialog warns ""{value}" names a connector kind or instance
+  that does not exist (any more)", and until such a connector exists no connector writes the field.
+- A stored value with invalid syntax (for example from a type created before 1.2) is treated as **Manual only** and
+  the dialog says so. Saving the type with such a value fails until you choose a valid one.
+
+!!! note "Which fields it affects in 1.2"
+    The designer edits the fields of custom types and the custom fields of module types, so that is where you can set
+    a source of truth. The connectors shipped with 1.2 (`tls` and `dns`) write only fields that their module types
+    define (for example **Valid to** of TLS certificates or **Expires on** of domains), and those cannot be changed
+    in the designer. For them, a source of truth set in the designer therefore changes nothing; to keep a manual
+    value of such a field, [lock](assets.md#locking-fields) it on the asset. The option matters for connector kinds
+    that write fields you define, and module authors can set it on module fields in the module's type YAML.
 
 ### Field name rules
 

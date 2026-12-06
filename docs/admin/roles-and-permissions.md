@@ -36,15 +36,17 @@ Built-in roles are defined in code and refreshed at every start; they cannot be 
 |---|---|---|
 | Viewer (`viewer`) | Read assets | `assets:read`, `types:read`, `tokens:manage` |
 | Contributor (`contributor`) | Read and write assets within scope; sees own changes | `assets:read`, `assets:write`, `types:read`, `history.own:read`, `tokens:manage` |
-| Asset manager (`asset_manager`) | Full asset management incl. import, bulk edit and type designer | `assets:read`, `assets:write`, `assets:delete`, `assets:import`, `assets:export`, `assets:bulk`, `types:read`, `types:write`, `history:read`, `org:write`, `isms:read`, `tokens:manage` |
-| Security officer (`security_officer`) | Read all incl. confidential fields; maintain ISMS data | `assets:read`, `assets.confidential:read`, `assets:export`, `types:read`, `history:read`, `isms:read`, `isms:write`, `tokens:manage` |
-| CISO (`ciso`) | Read all; ISMS read, write and approve | `assets:read`, `assets.confidential:read`, `assets:export`, `types:read`, `history:read`, `isms:read`, `isms:write`, `isms:approve`, `tokens:manage` |
-| Auditor (`auditor`) | Read-only access to everything incl. full history and audit export | `assets:read`, `assets.confidential:read`, `assets:export`, `types:read`, `history:read`, `audit:read`, `audit:export`, `isms:read`, `tokens:manage` |
+| Asset manager (`asset_manager`) | Full asset management incl. import, bulk edit and type designer | `assets:read`, `assets:write`, `assets:delete`, `assets:import`, `assets:export`, `assets:bulk`, `types:read`, `types:write`, `history:read`, `org:write`, `isms:read`, `tokens:manage`, `connectors:read`, `connectors:run`, `connectors:review` |
+| Security officer (`security_officer`) | Read all incl. confidential fields; maintain ISMS data | `assets:read`, `assets.confidential:read`, `assets:export`, `types:read`, `history:read`, `isms:read`, `isms:write`, `tokens:manage`, `connectors:read` |
+| CISO (`ciso`) | Read all; ISMS read, write and approve | `assets:read`, `assets.confidential:read`, `assets:export`, `types:read`, `history:read`, `isms:read`, `isms:write`, `isms:approve`, `tokens:manage`, `connectors:read` |
+| Auditor (`auditor`) | Read-only access to everything incl. full history and audit export | `assets:read`, `assets.confidential:read`, `assets:export`, `types:read`, `history:read`, `audit:read`, `audit:export`, `isms:read`, `tokens:manage`, `connectors:read`, `admin.jobs:read` |
 | Administrator (`administrator`) | Everything | `*` |
 
 Notes:
 
-- Only the **Administrator** holds `assets:purge` and the `admin.*` permissions.
+- Only the **Administrator** holds `assets:purge` and the `admin.*` permissions (except `admin.jobs:read`, which the
+  **Auditor** also holds since 1.2). `connectors:manage` and `admin.jobs:manage` come only from the Administrator role
+  or a custom role.
 - The **Asset manager** can delete and restore assets but not purge them, and cannot read confidential fields.
 - The **Contributor** has no `history:read`; with `history.own:read` it sees only its own changes in an asset's
   history.

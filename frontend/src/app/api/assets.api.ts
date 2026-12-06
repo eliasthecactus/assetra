@@ -3,12 +3,14 @@ import { ApiHttp, CallOptions, ifMatch, QueryValue } from './http';
 import {
   Asset,
   AssetCreate,
+  AssetSources,
   AssetPatch,
   BulkOperation,
   BulkResult,
   ChangeEvent,
   Impact,
   Items,
+  LockChange,
   Page,
   RelationCreate,
   RelationView,
@@ -22,6 +24,10 @@ export interface AssetQuery {
   location?: string | null;
   tag?: string | null;
   criticality?: string | null;
+  /** Since 1.2. */
+  stale?: boolean | null;
+  /** Since 1.2: connector instance id. */
+  connector?: string | null;
   q?: string | null;
   filter?: string | null;
   include_deleted?: boolean | null;
@@ -93,6 +99,16 @@ export class AssetsApi {
 
   bulk(operations: BulkOperation[], reason?: string, opts?: CallOptions): Promise<BulkResult> {
     return this.http.post('/assets:bulk', { operations, reason: reason || undefined }, opts);
+  }
+
+  /** Since 1.2: connector links, field provenance and stale state. */
+  sources(id: string, opts?: CallOptions): Promise<AssetSources> {
+    return this.http.get(`/assets/${encodeURIComponent(id)}/sources`, undefined, opts);
+  }
+
+  /** Since 1.2: locks or unlocks fields against connectors (no If-Match, the version does not change). */
+  locks(id: string, body: LockChange, opts?: CallOptions): Promise<Asset> {
+    return this.http.post(`/assets/${encodeURIComponent(id)}/locks`, body, opts);
   }
 
   exportUrl(format: 'csv' | 'json', q: { type?: string | null; filter?: string | null; q?: string | null }): string {

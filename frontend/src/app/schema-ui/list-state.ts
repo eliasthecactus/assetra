@@ -13,6 +13,10 @@ export interface ListState {
   location: string | null;
   tag: string | null;
   criticality: string | null;
+  /** Since 1.2: `true` / `false` (connector staleness); null = any. */
+  stale: string | null;
+  /** Since 1.2: connector instance id. */
+  connector: string | null;
   q: string | null;
   filter: string | null;
   include_deleted: boolean;
@@ -49,7 +53,7 @@ export function nextSort(current: string | null, column: string): string | null 
   return SORTS.has(column) ? column : null;
 }
 
-const SIMPLE_KEYS = ['type', 'status', 'owner', 'org_unit', 'location', 'tag', 'criticality', 'q', 'filter'] as const;
+const SIMPLE_KEYS = ['type', 'status', 'owner', 'org_unit', 'location', 'tag', 'criticality', 'stale', 'connector', 'q', 'filter'] as const;
 type SimpleKey = (typeof SIMPLE_KEYS)[number];
 
 export function emptyListState(): ListState {
@@ -61,6 +65,8 @@ export function emptyListState(): ListState {
     location: null,
     tag: null,
     criticality: null,
+    stale: null,
+    connector: null,
     q: null,
     filter: null,
     include_deleted: false,
@@ -83,6 +89,7 @@ function first(v: string | string[] | null | undefined): string | null {
 export function parseListState(params: RawParams): ListState {
   const state = emptyListState();
   for (const key of SIMPLE_KEYS) state[key] = first(params[key]);
+  if (state.stale !== 'true' && state.stale !== 'false') state.stale = null;
   state.include_deleted = first(params['include_deleted']) === 'true';
   const sort = first(params['sort']);
   state.sort = sort && SORTS.has(sort) ? sort : null;
@@ -131,6 +138,8 @@ export function listStateToQuery(state: ListState, cursor: string | null = null)
     location: state.location,
     tag: state.tag,
     criticality: state.criticality,
+    stale: state.stale === 'true' ? true : state.stale === 'false' ? false : null,
+    connector: state.connector,
     q: state.q,
     filter: state.filter,
     include_deleted: state.include_deleted || null,
@@ -159,6 +168,8 @@ export function combinedFilter(state: ListState): string | null {
     ['location', state.location],
     ['tag', state.tag],
     ['criticality', state.criticality],
+    ['stale', state.stale],
+    ['connector', state.connector],
   ];
   for (const [field, value] of simple) if (value) terms.push(`${field}:${quoteValue(value)}`);
   for (const name of Object.keys(state.attrs).sort()) terms.push(`attr.${name}:${quoteValue(state.attrs[name])}`);
@@ -184,6 +195,7 @@ export function viewToListState(query: SavedViewQuery, viewId: string | null, li
     const v = query[key as SimpleKey];
     state[key] = typeof v === 'string' && v ? v : null;
   }
+  if (state.stale !== 'true' && state.stale !== 'false') state.stale = null;
   state.include_deleted = query.include_deleted === true;
   state.sort = query.sort && SORTS.has(query.sort) ? query.sort : null;
   state.columns = query.columns?.length ? [...query.columns] : null;

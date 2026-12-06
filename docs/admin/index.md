@@ -18,9 +18,14 @@ open, and `/admin` sends you to the first of them. Every change made here is wri
 | Organisation | `/admin/organisation` | `org:write` | Org units and tags ([Organisation and tags](organisation.md)) |
 | Modules | `/admin/modules` | `admin.modules:manage` | Enable and disable modules ([Modules](modules.md)) |
 | Audit log | `/admin/audit` | `audit:read` | Browse, verify and export the audit log; verify and export need `audit:export` ([Audit log](audit-log.md)) |
+| Jobs | `/admin/jobs` | `admin.jobs:read` | Schedules, job runs, event deliveries and runners; changes need `admin.jobs:manage` (since 1.2, [Jobs and events](jobs.md)) |
+
+Connectors have their own top-level navigation entry **Connectors** (permission `connectors:read`), outside the
+Administration section; see [Connectors](connectors.md).
 
 The built-in **Administrator** role holds the wildcard `*` and therefore sees every page. The **Asset manager** role
-sees only **Organisation** (it holds `org:write`), the **Auditor** role only **Audit log**. See the
+sees only **Organisation** (it holds `org:write`), the **Auditor** role **Audit log** and, since 1.2, **Jobs**
+(read only). See the
 [permission reference](../reference/permissions.md) for the full matrix.
 
 !!! note "The UI is a client of the API"
@@ -76,8 +81,8 @@ Assetra refuses changes that would lock you out or hand out more rights than you
 
 ## What is not in 1.x yet
 
-The following administration features from the specification are planned for later phases and do not exist in 1.1:
+The following administration features from the specification are planned for later phases and do not exist in 1.2:
 LDAP / Active Directory sign-in, SCIM provisioning, WebAuthn, notifications (email, Teams, Telegram, webhooks),
-SIEM forwarding of the audit log, connectors, AI provider settings and extension management. Groups exist in the data
+SIEM forwarding of the audit log, connectors other than TLS and DNS, AI provider settings and extension management. Groups exist in the data
 model and appear in the user list, but 1.0 has no UI or API to create them; map IdP groups to roles with
 [role mapping](authentication.md#role-mapping) instead.

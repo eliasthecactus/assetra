@@ -3,9 +3,11 @@ import { FormsModule } from '@angular/forms';
 import { ButtonModule } from 'primeng/button';
 import { CheckboxModule } from 'primeng/checkbox';
 import { InputTextModule } from 'primeng/inputtext';
+import { MessageModule } from 'primeng/message';
 import { SelectModule } from 'primeng/select';
 import { TextareaModule } from 'primeng/textarea';
-import { AssetType, FIELD_TYPES, FieldDef, FieldType, Sensitivity } from '../../api/models';
+import { ConnectorsApi } from '../../api/connectors.api';
+import { AssetType, ConnectorInstance, ConnectorKind, FIELD_TYPES, FieldDef, FieldType, Sensitivity } from '../../api/models';
 import { I18n, TranslatePipe } from '../../core/i18n/i18n.service';
 import { FieldInputComponent } from '../../schema-ui/field-input.component';
 import { FieldListInputComponent } from '../../schema-ui/field-list-input.component';
@@ -27,6 +29,7 @@ import {
     ButtonModule,
     CheckboxModule,
     InputTextModule,
+    MessageModule,
     SelectModule,
     TextareaModule,
     FieldInputComponent,
@@ -134,20 +137,26 @@ import {
               [fluid]="true"
             />
           </div>
-          <div class="field">
+          <div class="field wide">
             <label for="fe-sot">{{ 'types.field.sourceOfTruth' | t }}</label>
-            <input
-              pInputText
-              id="fe-sot"
+            <p-select
+              inputId="fe-sot"
               name="source_of_truth"
-              class="mono"
+              [options]="sotOptions()"
+              optionLabel="label"
+              optionValue="value"
               [ngModel]="d.def.source_of_truth ?? ''"
-              (ngModelChange)="set('source_of_truth', $event)"
-              aria-describedby="fe-sot-help"
+              (ngModelChange)="setSourceOfTruth($event)"
+              [filter]="sotOptions().length > 6"
+              appendTo="body"
+              [fluid]="true"
+              [attr.aria-describedby]="'fe-sot-help'"
+              data-testid="fe-sot"
             />
-            <span class="help" id="fe-sot-help" data-testid="fe-sot-hint"
-              >{{ 'types.field.sourceOfTruthHelp' | t }} {{ 'types.field.sourceOfTruthHint' | t }}</span
-            >
+            @if (sotWarning(); as w) {
+              <p-message severity="warn" size="small" data-testid="fe-sot-warning">{{ w }}</p-message>
+            }
+            <span class="help" id="fe-sot-help" data-testid="fe-sot-hint">{{ sotHelp() }} {{ 'types.field.sourceOfTruthRules' | t }}</span>
           </div>
 
           @if (isEnum()) {
@@ -319,6 +328,10 @@ import {
 })
 export class FieldEditorComponent implements OnInit {
   private readonly i18n = inject(I18n);
+  private readonly connectorsApi = inject(ConnectorsApi);
+  /** Connector kinds and instances for the source-of-truth select (empty without `connectors:read`). */
+  private readonly kinds = signal<ConnectorKind[]>([]);
+  private readonly instances = signal<ConnectorInstance[]>([]);
 
   readonly initial = input.required<FieldDraft>();
   /** Names already used in the lineage (excluding this field's original name). */
@@ -367,9 +380,57 @@ export class FieldEditorComponent implements OnInit {
       .sort((a, b) => a.label.localeCompare(b.label)),
   );
 
+  /** `source_of_truth` choices (contract: unset, `manual`, `kind:<kind>`, `connector:<id>`); an unknown stored value stays selectable. */
+  protected readonly sotOptions = computed(() => {
+    this.i18n.lang();
+    const options = [
+      { value: '', label: this.i18n.t('types.field.sotDefault') },
+      { value: 'manual', label: this.i18n.t('types.field.sotManual') },
+      ...this.kinds().map((k) => ({ value: `kind:${k.key}`, label: this.i18n.t('types.field.sotKind', { name: k.name, key: k.key }) })),
+      ...this.instances().map((c) => ({ value: `connector:${c.id}`, label: this.i18n.t('types.field.sotInstance', { name: c.name, id: c.id }) })),
+    ];
+    const current = this.draft().def.source_of_truth ?? '';
+    if (current && !options.some((o) => o.value === current)) options.push({ value: current, label: current });
+    return options;
+  });
+
+  /** Explanation of the selected value. */
+  protected readonly sotHelp = computed(() => {
+    const v = this.draft().def.source_of_truth ?? '';
+    if (!v) return this.i18n.t('types.field.sotHelpDefault');
+    if (v === 'manual') return this.i18n.t('types.field.sotHelpManual');
+    if (v.startsWith('kind:')) return this.i18n.t('types.field.sotHelpKind');
+    if (v.startsWith('connector:')) return this.i18n.t('types.field.sotHelpInstance');
+    return this.i18n.t('types.field.sotHelpManual');
+  });
+
+  /** Stored values that break the syntax (treated as `manual` by the server) or name an unknown kind/instance. */
+  protected readonly sotWarning = computed(() => {
+    const v = this.draft().def.source_of_truth ?? '';
+    if (!v || v === 'manual') return null;
+    const m = /^(kind|connector):(.+)$/.exec(v);
+    if (!m) return this.i18n.t('types.field.sotInvalid', { value: v });
+    const known = m[1] === 'kind' ? this.kinds().some((k) => k.key === m[2]) : this.instances().some((c) => c.id === m[2]);
+    // Without connectors:read the lists stay empty: no warning then.
+    const loaded = m[1] === 'kind' ? this.kinds().length > 0 : this.instances().length > 0;
+    return loaded && !known ? this.i18n.t('types.field.sotUnknown', { value: v }) : null;
+  });
+
   ngOnInit(): void {
+    this.connectorsApi.kinds(true, { silent: true }).then(
+      (r) => this.kinds.set(r.items),
+      () => this.kinds.set([]),
+    );
+    this.connectorsApi.list({}, { silent: true }).then(
+      (r) => this.instances.set(r.items),
+      () => this.instances.set([]),
+    );
     const d = this.initial();
     this.draft.set({ name: d.name, def: { sensitivity: 'internal', ...d.def, values: d.def.values ? [...d.def.values] : d.def.values } });
+  }
+
+  protected setSourceOfTruth(value: string | null): void {
+    this.set('source_of_truth', value ? value : null);
   }
 
   protected setName(name: string): void {

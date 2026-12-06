@@ -290,6 +290,10 @@ No own fields.
 
 Inheritance: `domain` → `internet_asset`. Lifecycle states (from `internet_asset`): `planned`, `active`, `expiring`, `expired`, `retired`.
 
+Since 1.2 the [DNS connector](../admin/connectors.md) (`conn_dns`) can fill registrar, expiry, name servers, DNSSEC,
+registry status, CNAME target and mail servers, set the status from the expiry date and add `resolves_to` relations
+to `ip_address` assets.
+
 | Field | Label | Type | Options |
 | --- | --- | --- | --- |
 | `domain_name` | Domain name | `fqdn` | required; unique |
@@ -298,10 +302,17 @@ Inheritance: `domain` → `internet_asset`. Lifecycle states (from `internet_ass
 | `auto_renew` | Auto renew | `bool` | – |
 | `dnssec` | DNSSEC | `bool` | – |
 | `nameservers` | Name servers | `fqdn` | list |
+| `cname` | CNAME target | `fqdn` | since 1.2 |
+| `mail_servers` | Mail servers | `fqdn` | list (since 1.2) |
+| `registry_status` | Registry status | `string` | list (since 1.2) |
 
 ### TLS certificate (`tls_certificate`)
 
 Inheritance: `tls_certificate` → `internet_asset`. Lifecycle states (from `internet_asset`): `planned`, `active`, `expiring`, `expired`, `retired`.
+
+Since 1.2 the [TLS connector](../admin/connectors.md) (`conn_tls`) creates and updates these assets from the
+certificates served on configured endpoints (matched by `fingerprint_sha256`), sets the status from `valid_to` and
+adds `secured_by` relations.
 
 | Field | Label | Type | Options |
 | --- | --- | --- | --- |
@@ -310,9 +321,12 @@ Inheritance: `tls_certificate` → `internet_asset`. Lifecycle states (from `int
 | `issuer` | Issuer | `string` | – |
 | `valid_from` | Valid from | `datetime` | – |
 | `valid_to` | Valid to | `datetime` | `notify_before_days: 30` |
-| `key_type` | Key type | `enum` | values: `RSA-2048`, `RSA-3072`, `RSA-4096`, `ECDSA-P256`, `ECDSA-P384`, `Ed25519` |
+| `key_type` | Key type | `enum` | values: `RSA-1024`, `RSA-2048`, `RSA-3072`, `RSA-4096`, `ECDSA-P256`, `ECDSA-P384`, `ECDSA-P521`, `Ed25519`, `Ed448`, `other` |
 | `certificate_serial` | Serial number | `string` | – |
 | `fingerprint_sha256` | SHA-256 fingerprint | `string` | unique; pattern `[0-9A-Fa-f:]{64,95}` |
+| `self_signed` | Self-signed | `bool` | since 1.2 |
+| `signature_algorithm` | Signature algorithm | `string` | since 1.2 |
+| `chain` | Chain (intermediate subjects) | `string` | list (since 1.2) |
 
 ## Applications (`assets_apps`)
 

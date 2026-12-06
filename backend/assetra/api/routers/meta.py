@@ -4,11 +4,12 @@ from __future__ import annotations
 
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 
 from assetra import __version__
 from assetra.api.deps import CurrentUser, Session, get_rt
 from assetra.api.schemas.auth import Me, ModuleList, PermissionList, VersionInfo
+from assetra.api.schemas.jobs import CronPreview
 from assetra.core.auth.me import build_me
 from assetra.core.module_admin import module_infos
 from assetra.core.rbac import CORE_PERMISSIONS
@@ -42,3 +43,25 @@ async def meta_permissions(ctx: CurrentUser, rt: Rt) -> dict[str, Any]:
 @router.get("/version", response_model=VersionInfo, operation_id="meta_version")
 async def meta_version() -> dict[str, Any]:
     return {"version": __version__}
+
+
+@router.get(
+    "/cron",
+    response_model=CronPreview,
+    operation_id="meta_cron",
+    description="Validates a cron expression and lists its next run times (UTC) in the given time zone.",
+)
+async def meta_cron(
+    ctx: CurrentUser,
+    expr: Annotated[str, Query(max_length=200)],
+    timezone: Annotated[str, Query(max_length=64)] = "UTC",
+    count: Annotated[int, Query(ge=1, le=20)] = 5,
+) -> Any:
+    from assetra.core import clock
+    from assetra.core.jobs import cron
+
+    try:
+        runs = cron.next_runs(expr, timezone, clock.now(), count)
+    except cron.CronError as exc:
+        return CronPreview(valid=False, error=str(exc), next=[]).model_dump(mode="json")
+    return CronPreview(valid=True, error=None, next=runs).model_dump(mode="json")

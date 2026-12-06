@@ -2,7 +2,7 @@
 
 Assetra holds a map of an organisation's most valuable assets and how they depend on each other, so it is built and
 operated as a sensitive system; the target is OWASP ASVS 5.0 level 2. This page describes the security model of
-version 1.1 as implemented: how browsers and API clients authenticate, how passwords, TOTP and stored secrets are
+version 1.2 as implemented: how browsers and API clients authenticate, how passwords, TOTP and stored secrets are
 protected, how permissions and scopes restrict data, what the audit log guarantees, which limits and headers apply,
 and how the software supply chain is secured. For a step-by-step list of what to configure, use the
 [Hardening checklist](hardening.md); for threats, mitigations and residual risks per component, see the
@@ -157,7 +157,7 @@ Secrets that Assetra must be able to read back are encrypted with AES-256-GCM:
 | Nonce | 12 random bytes per value |
 | Associated data | Binds each ciphertext to its purpose and record, e.g. `totp:<principal id>`, `auth_source:<id>` |
 | Format | `v1.<key fingerprint>.<base64url(nonce + ciphertext + tag)>` |
-| Encrypted values | TOTP secrets, OIDC client secrets, setup token copy, OIDC login state |
+| Encrypted values | TOTP secrets, OIDC client secrets, setup token copy, OIDC login state, connector secrets (since 1.2, associated data `connector:<id>`) |
 
 The fingerprint identifies the key without revealing it, so a wrong key produces a clear error and backups can be
 matched to keys. `assetra rotate-key` re-encrypts everything under a new key. Inventory data itself is not encrypted
@@ -205,8 +205,9 @@ kept in memory per process (the per-account lock is stored in the database). Cli
 
 ## Outbound requests and SSRF
 
-In 1.0 Assetra only makes outbound HTTP requests to identity providers (OIDC discovery, JWKS, token and userinfo
-endpoints). Before each request the URL is checked:
+Assetra makes outbound requests to identity providers (OIDC discovery, JWKS, token and userinfo endpoints) and,
+since 1.2, from connectors (TLS handshakes with the configured endpoints, DNS queries, RDAP lookups). Before each
+request the URL is checked:
 
 - only `http` and `https`, no credentials in the URL,
 - the host and every address it resolves to must not be link-local (including `169.254.169.254`), a known cloud
@@ -215,9 +216,16 @@ endpoints). Before each request the URL is checked:
 
 Connections are pinned to the addresses that passed the check: the transport resolves the host itself and connects
 only to vetted addresses, so a name that resolves differently a second time (DNS rebinding) cannot redirect the
-request. TLS still verifies the certificate against the host name. Redirects are not followed.
+request. TLS still verifies the certificate against the host name (except the handshakes of the TLS connector, which
+read certificates to inventory them, without trusting them). Redirects are not followed.
 
-Private and loopback addresses stay allowed, because identity providers often run internally.
+Private and loopback addresses stay allowed, because identity providers and the endpoints connectors read often run
+internally. `ASSETRA_OUTBOUND_DENY_CIDRS` blocks further ranges for every outbound call (see
+[Environment variables](../reference/environment.md)). A connector instance may only contact the hosts and endpoints
+its own configuration names (plus hosts a kind adds at run time from trusted data, such as RDAP servers from the IANA
+bootstrap registry), so `connectors:manage` is a privileged permission: creating an instance and changing its
+configuration, secrets or match rules need a fresh login. See [Connectors](../admin/connectors.md) and the
+connector sections of the [Threat model](threat-model.md).
 
 ## HTTP security headers
 

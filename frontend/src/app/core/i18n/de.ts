@@ -2,6 +2,7 @@ import { Dictionary } from './en';
 import { adminDe } from './dict/admin';
 import { assetsDe } from './dict/assets';
 import { authDe } from './dict/auth';
+import { connectorsDe } from './dict/connectors';
 import { coreDe } from './dict/core';
 import { importDe } from './dict/import';
 import { ismsDe } from './dict/isms';
@@ -13,6 +14,7 @@ import { typesDe } from './dict/types';
 export const de: Dictionary = {
   ...coreDe,
   ...authDe,
+  ...connectorsDe,
   assets: assetsDe,
   isms: ismsDe,
   admin: adminDe,

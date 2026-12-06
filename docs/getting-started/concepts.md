@@ -154,14 +154,24 @@ protection takes effect only after a second person approves it. See
 ## Modules
 
 Everything beyond the core is a **module**: IT assets, network objects, internet assets, applications, cloud
-resources and ISMS in 1.0. Administrators enable and disable modules under **Administration > Modules**. A disabled
+resources and ISMS, and since 1.2 the TLS and DNS connectors. Administrators enable and disable modules under **Administration > Modules**. A disabled
 module's types and relation types disappear from forms and pickers, but its assets and data stay in the database
 and come back when the module is enabled again. See [Modules](../admin/modules.md).
+
+## Connectors and provenance
+
+Since 1.2, **connectors** read other systems (in 1.2: TLS endpoints, DNS and RDAP) and keep matching assets up to
+date. Each run matches the objects it finds to assets by an external ID or by match rules, then creates, updates
+or links them, or, in **propose** mode, queues new assets and new links in a [review queue](../user-guide/review-queue.md).
+Every value remembers its **provenance** (which source wrote it, when, and for connectors which run). A **lock** on a
+field keeps connectors from overwriting a manual value, and the field option **Source of truth** decides which
+connectors may write a field at all. Assets that a connector no longer reports are flagged **stale**, never deleted.
+See [First connectors](connectors.md) and [Working with assets](../user-guide/assets.md#provenance-badges).
 
 ## History
 
 Every change (create, update, delete, restore, purge, relation added or removed, protection requirement changed) is
-recorded as a **change event** with time, actor, source (`ui`, `api`, `import`, `cli`, ...), optional reason and a
+recorded as a **change event** with time, actor, source (`ui`, `api`, `import`, `cli`, `connector:<id>`, ...), optional reason and a
 field-level diff. Events are append-only and chained with hashes, so tampering can be detected with
 `assetra audit verify`. The asset page shows the history of one asset; administrative events are in the
 [audit log](../admin/audit-log.md). See [History](../user-guide/history.md).

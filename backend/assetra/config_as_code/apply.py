@@ -1,11 +1,11 @@
 """Apply a loaded ``assetra.yaml``: declarative upsert in one transaction, plus the stored status.
 
-Order: settings, modules, types, relation types, org units, tags, roles, auth sources (each section can
-reference what the previous ones declare). Objects missing in the database are created (the create payload
-of the API, so its required fields apply), existing ones get the listed fields (patch semantics); nothing
-is deleted. Every write goes through the service function the admin API uses, so the file cannot do what
-the API would reject, and is audited the same way with the actor ``assetra.yaml``. Applying the same file
-again changes nothing and writes no history.
+Order: settings, modules, types, relation types, org units, tags, roles, auth sources, connectors (each
+section can reference what the previous ones declare). Objects missing in the database are created (the
+create payload of the API, so its required fields apply), existing ones get the listed fields (patch
+semantics); nothing is deleted. Every write goes through the service function the admin API uses, so the
+file cannot do what the API would reject, and is audited the same way with the actor ``assetra.yaml``.
+Applying the same file again changes nothing and writes no history.
 
 Module changes need their migrations: those run first (outside the transaction, like enabling a module
 through the API), the flag, type sync and history then join the single transaction.
@@ -27,6 +27,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from assetra.api.schemas.assets import OrgUnitCreate, TagCreate, TagPatch
 from assetra.api.schemas.auth import AuthSourceCreate, AuthSourcePatch, RoleCreate, RolePatch
+from assetra.api.schemas.connectors import ConnectorCreate, ConnectorPatch
 from assetra.api.schemas.types import RelationTypeCreate, RelationTypePatch, TypeCreate, TypePatch
 from assetra.config import Settings
 from assetra.config_as_code.loader import (
@@ -46,7 +47,7 @@ from assetra.core import events, history, migrate, org
 from assetra.core.auth import manage, store
 from assetra.core.db import utcnow
 from assetra.core.errors import AssetraError, Conflict, ValidationFailed
-from assetra.core.models import AssetType, AuthSource, OrgUnit, RelationType, Role
+from assetra.core.models import AssetType, AuthSource, ConnectorInstance, OrgUnit, RelationType, Role
 from assetra.core.module_admin import record_module_change
 from assetra.core.rbac import AuthContext
 from assetra.core.runtime import Runtime
@@ -234,6 +235,7 @@ class _Applier:
         await self.tags()
         await self.roles()
         await self.auth_sources()
+        await self.connectors()
 
     # -- settings and modules ------------------------------------------------------------
 
@@ -521,6 +523,35 @@ class _Applier:
                 diff = await manage.update_auth_source(self.db, self.ctx, settings, src, values)
                 if diff:
                     self.note("auth_sources", item.key, "updated", diff)
+
+    # -- connectors (since 1.2) ----------------------------------------------------------------
+
+    async def connectors(self) -> None:
+        """Upsert by id through the instance service; unchanged values (secrets compared after decryption)
+        write nothing."""
+        from assetra.core.connectors import instances
+
+        for item in self.cfg.connectors:
+            async with _at(item.path):
+                inst = await self.db.get(ConnectorInstance, item.key)
+                if inst is None:
+                    body = ConnectorCreate.model_validate(item.data)
+                    await instances.create_instance(
+                        self.rt, self.db, self.ctx, body.model_dump(exclude_unset=True)
+                    )
+                    self.note("connectors", item.key, "created")
+                    continue
+                data = {k: v for k, v in item.data.items() if k != "id"}
+                if data.get("kind", inst.kind) == inst.kind:
+                    data.pop("kind", None)
+                if not data:
+                    continue
+                patch = ConnectorPatch.model_validate(data)
+                diff = await instances.patch_instance(
+                    self.rt, self.db, self.ctx, inst, None, patch.model_dump(exclude_unset=True)
+                )
+                if diff:
+                    self.note("connectors", item.key, "updated", {k.split(".", 1)[0] for k in diff})
 
 
 async def apply_config(

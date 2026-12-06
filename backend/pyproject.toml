@@ -1,6 +1,6 @@
 [project]
 name = "assetra"
-version = "1.1.0"
+version = "1.2.0"
 description = "Self-hosted, modular asset inventory and CMDB for IT and security teams"
 readme = "README.md"
 requires-python = ">=3.13"
@@ -24,6 +24,9 @@ dependencies = [
     "python-multipart>=0.0.12",
     "email-validator>=2.2",
     "joserfc>=1.8.0",
+    "cronsim>=2.6",
+    "dnspython>=2.7",
+    "tzdata>=2025.2",
 ]
 
 [project.scripts]
@@ -36,6 +39,8 @@ assets_web = "assetra_modules.assets_web:Module"
 assets_apps = "assetra_modules.assets_apps:Module"
 assets_cloud = "assetra_modules.assets_cloud:Module"
 isms = "assetra_modules.isms:Module"
+conn_tls = "assetra_modules.conn_tls:Module"
+conn_dns = "assetra_modules.conn_dns:Module"
 
 [dependency-groups]
 dev = [

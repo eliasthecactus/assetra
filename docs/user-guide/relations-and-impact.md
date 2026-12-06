@@ -36,6 +36,10 @@ Open an asset and select the **Relations** tab. The table shows:
 | **Type**, **Status** | Type and status of the other asset. |
 | **Valid** | The validity period, if set. |
 
+Relations created by a connector carry a **Connector** badge with a sync icon; hovering over it lists the connectors
+that currently report the relation ("Reported by: TLS internal"). See
+[Relations from connectors](#relations-from-connectors).
+
 Relations to assets you cannot see (outside your scope) and to soft-deleted assets are not listed.
 
 ## Adding a relation
@@ -67,8 +71,29 @@ Relation attributes (free key/value data on a relation) exist in the API but are
 Select the × button in the relation's row and confirm "Remove the relation ...?". You need `assets:write` on at least
 one of the two assets. Removal is recorded in the history of both assets.
 
+You can also remove a relation that a connector created. If a connector still reports it, the confirmation warns "It
+is reported by {names} and will be created again on the next run." To keep such a relation away for good, change
+the source (for example the connector's configuration) instead.
+
 Soft-deleting an asset keeps its relations (they are hidden while it is deleted and come back on restore).
 Purging an asset removes its relations permanently.
+
+## Relations from connectors
+
+Since 1.2, [connectors](../admin/connectors.md) add relations as well, for example **is secured by** from a server or
+domain to the TLS certificate it serves, or **resolves to** from a domain to its IP addresses. Every relation knows its
+origin:
+
+| Origin | Created by | Removed by connectors? |
+| --- | --- | --- |
+| Connector (badge **Connector**) | A connector run | Yes: when no connector has reported it for as many complete runs as the instance's **Stale after missed runs** setting (3 by default). With stale detection switched off, never. |
+| Manual (no badge) | A person, an import or the API | Never, even when a connector reports the same relation as well |
+
+Several connectors can report the same relation; it stays as long as at least one of them still reports it. A run
+whose source partly failed does not count the relations of the failed part as missing. Removing a connector
+instance keeps the relations it created; they are no longer removed automatically after that. Every relation a
+connector creates or removes is recorded in the history of both assets, with a link to the run (see
+[History](history.md#connector-changes)).
 
 ## Validity periods
 
