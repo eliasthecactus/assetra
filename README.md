@@ -1,8 +1,8 @@
 # Assetra
 
-> [!WARNING]
-> **In active development.** Assetra is not production-ready yet: APIs, the data model and migrations may still
-> change without notice. Use it for testing and evaluation only.
+> [!CAUTION]
+> **This project is discontinued.** Assetra is no longer developed or maintained. Version 1.2.0 is the last release.
+> Do not use it in production.
 
 > [!NOTE]
 > **AI-assisted development.** AI coding tools were used heavily to write the code, tests and documentation of this
