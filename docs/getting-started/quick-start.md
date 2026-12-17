@@ -5,9 +5,8 @@ SQLite) to try Assetra on a laptop or in a lab, or the PostgreSQL variant for an
 Docker Compose files in `deploy/`. At the end you open `/setup` with a one-time setup token from the log and create
 the first administrator. If you only want to look at the code or the API, you can also run Assetra from source.
 
-!!! warning "In active development"
-    Assetra 1.2 is not production-ready yet: APIs, the data model and migrations may still change. Use it for
-    testing and evaluation.
+!!! danger "This project is discontinued"
+    Assetra is no longer developed or maintained. Version 1.2.0 is the last release. Do not use it in production.
 
 ## Prerequisites
 

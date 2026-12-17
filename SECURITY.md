@@ -1,18 +1,14 @@
 # Security policy
 
-Assetra maps an organisation's most valuable assets, so we treat it as a sensitive system (target: OWASP ASVS 5.0
-level 2).
+**This project is discontinued.** Assetra is no longer maintained. Do not use it in production.
 
 ## Reporting a vulnerability
 
-Please do not open public issues for security problems. Use GitHub's private vulnerability reporting
-("Security" → "Report a vulnerability") on this repository. Include affected version, a description, reproduction
-steps and impact. We acknowledge reports within 3 working days and aim to ship fixes for high and critical issues
-within 30 days, coordinating disclosure with the reporter.
+Vulnerability reports are no longer handled.
 
 ## Supported versions
 
-The latest minor release of the current major version receives security fixes.
+None. No version receives security fixes; 1.2.0 is the last release.
 
 ## Hardening checklist for operators
 

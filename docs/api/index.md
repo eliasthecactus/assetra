@@ -82,6 +82,4 @@ See the [permission reference](../reference/permissions.md) for what each permis
 - [Contract (v1)](../api-contract.md): every endpoint with parameters and response shapes.
 
 !!! note "Stability"
-    `v1` is the first API version. Breaking changes require a new version; the OpenAPI document is checked in CI so
-    that the implementation cannot drift from the contract unnoticed. Assetra is in active development, so expect
-    additions (new endpoints, new optional fields) within `v1`. Clients should ignore unknown fields.
+    `v1` is the only API version. The project is discontinued, so the API stays as it is in version 1.2.0.

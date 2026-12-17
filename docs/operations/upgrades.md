@@ -5,9 +5,9 @@ when it starts. Core migrates first, then every enabled module in dependency ord
 This page covers the upgrade procedure, how to run migrations separately with `ASSETRA_MIGRATE_ON_START=false` and
 `assetra migrate`, what module branches mean for you and what to expect if you need to roll back.
 
-!!! warning "In active development"
-    Until Assetra leaves its development phase, migrations may change without notice and upgrades between
-    development builds are not guaranteed. Always back up before you upgrade.
+!!! danger "This project is discontinued"
+    Version 1.2.0 is the last release; there will be no further upgrades. This page applies to upgrades from an older
+    version to 1.2.0. Always back up before you upgrade.
 
 ## Upgrade procedure
 

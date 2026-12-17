@@ -79,9 +79,9 @@ Assetra refuses changes that would lock you out or hand out more rights than you
 - **Module dependencies.** A module cannot be enabled before the modules it requires, or disabled while others
   require it (`409` with `missing` or `dependants`).
 
-## What is not in 1.x yet
+## What is not in 1.x
 
-The following administration features from the specification are planned for later phases and do not exist in 1.2:
+The following administration features from the specification were never built:
 LDAP / Active Directory sign-in, SCIM provisioning, WebAuthn, notifications (email, Teams, Telegram, webhooks),
 SIEM forwarding of the audit log, connectors other than TLS and DNS, AI provider settings and extension management. Groups exist in the data
 model and appear in the user list, but 1.0 has no UI or API to create them; map IdP groups to roles with

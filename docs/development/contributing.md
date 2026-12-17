@@ -1,8 +1,11 @@
 # Contributing
 
-This page describes how changes get into Assetra: how to structure commits, which checks must pass, how API changes
-are made contract-first, when to write a decision record, how a release is cut and how to report security problems. Assetra is in active
-development, so open an issue to discuss larger changes before you invest a lot of work.
+This page describes how changes got into Assetra: how commits are structured, which checks must pass, how API changes
+are made contract-first, when to write a decision record and how a release is cut.
+
+!!! danger "This project is discontinued"
+    The repository is archived: issues and pull requests are closed to new contributions. You can still fork it under
+    the terms of its licence; this page then describes the workflow the project used.
 
 ## Workflow
 
@@ -151,7 +154,4 @@ the release notes locally with `python3 .github/scripts/release.py notes X.Y.Z`.
 
 ## Reporting security issues
 
-Do not open public issues or pull requests for vulnerabilities. Use GitHub's private vulnerability reporting
-(**Security > Report a vulnerability**) as described in `SECURITY.md`. Include the affected version, a
-description, reproduction steps and the impact. Reports are acknowledged within 3 working days. See
-[Security](../security/index.md#reporting-vulnerabilities).
+Vulnerability reports are no longer handled. See [Security](../security/index.md#reporting-vulnerabilities).

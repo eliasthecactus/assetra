@@ -6,11 +6,11 @@ version 1.2 as implemented: how browsers and API clients authenticate, how passw
 protected, how permissions and scopes restrict data, what the audit log guarantees, which limits and headers apply,
 and how the software supply chain is secured. For a step-by-step list of what to configure, use the
 [Hardening checklist](hardening.md); for threats, mitigations and residual risks per component, see the
-[Threat model](threat-model.md). To report a vulnerability, see [Reporting](#reporting-vulnerabilities).
+[Threat model](threat-model.md). For vulnerability reports, see [Reporting](#reporting-vulnerabilities).
 
-!!! warning "In active development"
-    Assetra is not production-ready yet, and AI coding tools were used heavily to write it. Review the code before
-    relying on it for security decisions.
+!!! danger "This project is discontinued"
+    Assetra is no longer maintained and receives no security fixes, so do not use it in production. AI coding tools
+    were used heavily to write it; review the code before relying on it for security decisions.
 
 ## Exposure model
 
@@ -294,16 +294,13 @@ HTML and JSON reports are uploaded as the `zap-report` artifact of every run.
 The [Threat model](threat-model.md) analyses the platform and each module with STRIDE: assets, trust boundaries,
 threats, mitigations and the residual risks you should know about.
 
-## Not in 1.x yet
+## Not in 1.x
 
-The specification lists more controls for later phases: WebAuthn for local accounts, LDAP, SIEM forwarding via
-syslog or webhooks, share links and extensions with capability approval. They are not part of this version. See the
+The specification lists more controls that were never built: WebAuthn for local accounts, LDAP, SIEM forwarding via
+syslog or webhooks, share links and extensions with capability approval. See the
 [Roadmap](../roadmap.md).
 
 ## Reporting vulnerabilities
 
-Do not open public issues for security problems. Use GitHub's private vulnerability reporting on the repository
-(**Security > Report a vulnerability**) and include the affected version, a description, reproduction steps and the
-impact. Reports are acknowledged within 3 working days; fixes for high and critical issues are targeted within 30
-days, with coordinated disclosure. The latest minor release of the current major version receives security fixes.
+The project is discontinued: vulnerability reports are no longer handled, and no version receives security fixes.
 The policy is in `SECURITY.md` in the repository.

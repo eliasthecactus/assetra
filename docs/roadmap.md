@@ -2,15 +2,14 @@
 
 Assetra 1.0 is the first release worth using daily: an inventory with custom types, external authentication, a
 complete API and basic ISMS classification; 1.1 adds configuration as code; 1.2 adds the job runner and the first
-connectors (TLS certificates, DNS and RDAP). Later phases each add a group of modules on top of the stable core:
-more connectors, an MCP server, the full ISMS, notifications, the task board, extensions and AI. This page lists what the 1.x releases contain, what is planned for later and which limitations of 1.x you should
-know about. It reflects the project
-specification; planned features have no release dates and their details may change.
+connectors (TLS certificates, DNS and RDAP). This page lists what the 1.x releases contain, what was planned but
+never built, and which limitations of 1.x you should know about.
 
-!!! info "Status"
-    Assetra is in active development. Features listed under "Later phases" do not exist yet, even where the data
-    model already has a placeholder for them (for example the field options **Notify days before the date** and
-    **Exclude from AI**). **Source of truth** works since 1.2.
+!!! danger "This project is discontinued"
+    Assetra is no longer developed or maintained, and version 1.2.0 is the last release. The features listed under
+    "Planned, but not built" do not exist, even where the data model has a placeholder for them (for example the
+    field options **Notify days before the date** and **Exclude from AI**). Where other pages mention a later phase
+    or a planned feature, the same applies.
 
 ## In 1.x
 
@@ -30,11 +29,9 @@ specification; planned features have no release dates and their details may chan
 | Jobs and connectors (since 1.2) | Job runner with cron schedules (in the server or as `assetra worker`), durable event delivery, connector framework with merge rules, field locks, provenance, stale detection, dry runs and review queue; connectors for TLS certificates (`conn_tls`) and domains with DNS and RDAP (`conn_dns`) | [Connectors](admin/connectors.md), [Jobs and events](admin/jobs.md) |
 | Security testing (since 1.1) | STRIDE threat model, OWASP ZAP baseline scan of every built image in CI, releases with notes and SBOM published by CI | [Threat model](security/threat-model.md), [Security](security/index.md#security-testing) |
 
-## Later phases
+## Planned, but not built
 
-The specification plans the following for releases after 1.x. Each phase builds on a stable core and ends at a gate
-that must hold before the next one starts. Intelligence comes last on purpose, because AI proposals are only as good
-as the inventory, relations and classifications they build on.
+The specification planned the following for releases after 1.2. None of it was built.
 
 | Area | Planned content |
 | --- | --- |
@@ -48,9 +45,9 @@ as the inventory, relations and classifications they build on.
 | Extensions | Extension SDK and installer |
 | Intelligence | Natural-language questions translated into filter expressions, data quality checks, classification and relation suggestions, risk drafting, report drafts; always as proposals a person accepts or rejects, never sending confidential or **Exclude from AI** fields |
 
-## Not planned
+## Non-goals
 
-These are explicit non-goals of the project:
+These were never planned:
 
 - No end-user service desk. The planned task board covers the team's internal work only.
 - No device management. Intune stays the MDM; Assetra only reads from it.

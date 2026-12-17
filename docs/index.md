@@ -6,9 +6,8 @@ business processes and information assets), how they depend on each other, who o
 It runs as one container with SQLite or as an app plus PostgreSQL, and everything the web interface does goes
 through a documented REST API.
 
-!!! warning "Status: in active development"
-    Assetra is not production-ready yet: APIs, the data model and migrations may still change without notice. Use
-    it for testing and evaluation only.
+!!! danger "This project is discontinued"
+    Assetra is no longer developed or maintained. Version 1.2.0 is the last release. Do not use it in production.
 
 !!! note "AI-assisted development"
     AI coding tools were used heavily to write the code, tests and documentation of this project. Everything is
@@ -58,8 +57,8 @@ Read [Getting started](getting-started/index.md) for a reading path per persona.
 - **Job runner** (new in 1.2): schedules, connector runs and durable event delivery, inside the server or as
   separate `assetra worker` processes. See [Jobs and events](admin/jobs.md).
 
-Not in 1.x yet: connectors beyond TLS and DNS, LDAP, the graph explorer, MCP, risk register, notifications and the other items listed in
-the [Roadmap](roadmap.md).
+Never built: connectors beyond TLS and DNS, LDAP, the graph explorer, MCP, risk register, notifications and the
+other items listed in the [Roadmap](roadmap.md).
 
 ## Quick links
 
